@@ -1,266 +1,226 @@
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local AvatarEditorService = game:GetService("AvatarEditorService")
+local InsertService = game:GetService("InsertService")
 
 local player = Players.LocalPlayer
-local flingEvent = ReplicatedStorage:WaitForChild("FlingEvent")
+local BUNDLE_ID = 100631627459825
 
--- Configuración de tus emotes del catálogo
-local EMOTES = {
-	{
-		Name = "Raiden Punch",
-		Id = 115203580644128,
-		FlingPower = 110,
-		Duration = 3.5
-	},
-	{
-		Name = "Realistic Punch",
-		Id = 113491263286233,
-		FlingPower = 140,
-		Duration = 1.5
-	},
-	{
-		Name = "Huge Punch",
-		Id = 91107792756845,
-		FlingPower = 220,
-		Duration = 1.8
-	}
-}
+local ghostOn = false
+local ghostIds = {}      -- idle/walk/run/jump/fall/climb/swim -> AnimationId
+local originals = {}     -- backup de animaciones originales
+local savedCollide = {}  -- backup de CanCollide
+local noclipConn
 
--- Variables de estado
-local currentTrack = nil
-local activeFlingPower = 0
-local isAttacking = false
-local hitDebounce = {}
-local isMinimized = false
+-- ===== GUI =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "FantasmaGUI"
+gui.ResetOnSpawn = false
+gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 
--- Función para crear el Mini Menú Verde
-local function createMenu()
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "FlingFightMenu"
-	screenGui.ResetOnSpawn = false
-	screenGui.Parent = player:WaitForChild("PlayerGui")
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 230, 0, 120)
+frame.Position = UDim2.new(0.5, -115, 0.3, 0)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+frame.Active = true
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
 
-	-- Contenedor principal
-	local mainFrame = Instance.new("Frame")
-	mainFrame.Name = "MainFrame"
-	mainFrame.Size = UDim2.new(0, 225, 0, 180)
-	mainFrame.Position = UDim2.new(1, -240, 1, -195)
-	mainFrame.BackgroundColor3 = Color3.fromRGB(16, 42, 24) -- Verde oscuro
-	mainFrame.BorderSizePixel = 0
-	mainFrame.ClipsDescendants = true
-	mainFrame.Parent = screenGui
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1, -70, 0, 28)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "👻 Fantasma"
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextXAlignment = Enum.TextXAlignment.Left
 
-	local uiCorner = Instance.new("UICorner")
-	uiCorner.CornerRadius = UDim.new(0, 10)
-	uiCorner.Parent = mainFrame
+local function smallBtn(txt, x)
+    local b = Instance.new("TextButton", frame)
+    b.Size = UDim2.new(0, 24, 0, 22)
+    b.Position = UDim2.new(1, x, 0, 3)
+    b.Text = txt
+    b.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 14
+    Instance.new("UICorner", b)
+    return b
+end
+local minBtn = smallBtn("-", -58)
+local closeBtn = smallBtn("X", -30)
 
-	local uiStroke = Instance.new("UIStroke")
-	uiStroke.Color = Color3.fromRGB(46, 204, 113) -- Borde verde brillante
-	uiStroke.Thickness = 2
-	uiStroke.Parent = mainFrame
+local body = Instance.new("Frame", frame)
+body.Size = UDim2.new(1, 0, 1, -30)
+body.Position = UDim2.new(0, 0, 0, 30)
+body.BackgroundTransparency = 1
 
-	-- Barra superior
-	local topBar = Instance.new("Frame")
-	topBar.Name = "TopBar"
-	topBar.Size = UDim2.new(1, 0, 0, 34)
-	topBar.BackgroundColor3 = Color3.fromRGB(22, 64, 36) -- Verde cabecera
-	topBar.BorderSizePixel = 0
-	topBar.Parent = mainFrame
+local toggle = Instance.new("TextButton", body)
+toggle.Size = UDim2.new(1, -20, 0, 40)
+toggle.Position = UDim2.new(0, 10, 0, 5)
+toggle.Text = "FANTASMA VISIBLE: OFF"
+toggle.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
+toggle.TextColor3 = Color3.new(1, 1, 1)
+toggle.Font = Enum.Font.GothamBold
+toggle.TextSize = 14
+Instance.new("UICorner", toggle)
 
-	local topCorner = Instance.new("UICorner")
-	topCorner.CornerRadius = UDim.new(0, 10)
-	topCorner.Parent = topBar
+local status = Instance.new("TextLabel", body)
+status.Size = UDim2.new(1, -20, 0, 30)
+status.Position = UDim2.new(0, 10, 0, 50)
+status.BackgroundTransparency = 1
+status.Text = "Cargando pack Ghost..."
+status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.Font = Enum.Font.Gotham
+status.TextSize = 12
+status.TextWrapped = true
 
-	-- Título "Fling Fight"
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -65, 1, 0)
-	title.Position = UDim2.new(0, 10, 0, 0)
-	title.BackgroundTransparency = 1
-	title.Text = "Fling Fight"
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = Color3.fromRGB(210, 255, 220)
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 15
-	title.Parent = topBar
-
-	-- Botón Minimizar / Agrandar (- / +)
-	local minBtn = Instance.new("TextButton")
-	minBtn.Name = "MinimizeButton"
-	minBtn.Size = UDim2.new(0, 24, 0, 24)
-	minBtn.Position = UDim2.new(1, -56, 0, 5)
-	minBtn.BackgroundColor3 = Color3.fromRGB(34, 139, 75)
-	minBtn.Text = "-"
-	minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	minBtn.Font = Enum.Font.GothamBold
-	minBtn.TextSize = 16
-	minBtn.Parent = topBar
-
-	local minCorner = Instance.new("UICorner")
-	minCorner.CornerRadius = UDim.new(0, 6)
-	minCorner.Parent = minBtn
-
-	-- Botón Cerrar (X)
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.Size = UDim2.new(0, 24, 0, 24)
-	closeBtn.Position = UDim2.new(1, -28, 0, 5)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(24, 95, 50)
-	closeBtn.Text = "X"
-	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 13
-	closeBtn.Parent = topBar
-
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 6)
-	closeCorner.Parent = closeBtn
-
-	-- Contenedor de casillas
-	local listFrame = Instance.new("Frame")
-	listFrame.Name = "ListFrame"
-	listFrame.Size = UDim2.new(1, -16, 1, -42)
-	listFrame.Position = UDim2.new(0, 8, 0, 38)
-	listFrame.BackgroundTransparency = 1
-	listFrame.Parent = mainFrame
-
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 6)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = listFrame
-
-	-- Lógica de Minimizar (-) y Agrandar (+)
-	minBtn.MouseButton1Click:Connect(function()
-		isMinimized = not isMinimized
-		if isMinimized then
-			minBtn.Text = "+"
-			listFrame.Visible = false
-			mainFrame.Size = UDim2.new(0, 225, 0, 34)
-			mainFrame.Position = UDim2.new(1, -240, 1, -49)
-		else
-			minBtn.Text = "-"
-			listFrame.Visible = true
-			mainFrame.Size = UDim2.new(0, 225, 0, 180)
-			mainFrame.Position = UDim2.new(1, -240, 1, -195)
-		end
-	end)
-
-	-- Lógica de Cerrar (X)
-	closeBtn.MouseButton1Click:Connect(function()
-		if currentTrack then
-			currentTrack:Stop()
-			currentTrack = nil
-		end
-		isAttacking = false
-		mainFrame.Visible = false
-	end)
-
-	-- Atajo con tecla M para volver a abrir si se cerró con la X
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then return end
-		if input.KeyCode == Enum.KeyCode.M then
-			mainFrame.Visible = not mainFrame.Visible
-		end
-	end)
-
-	return listFrame
+-- arrastrar menú
+do
+    local dragging, dragStart, startPos
+    frame.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, dragStart, startPos = true, i.Position, frame.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local d = i.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
 end
 
--- Función para reproducir emote del catálogo y activar hitbox
-local function playEmoteWithFling(emoteData)
-	local character = player.Character
-	if not character then return end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid then return end
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    body.Visible = not minimized
+    frame.Size = minimized and UDim2.new(0, 230, 0, 30) or UDim2.new(0, 230, 0, 120)
+    minBtn.Text = minimized and "+" or "-"
+end)
 
-	if currentTrack then
-		currentTrack:Stop()
-		currentTrack = nil
-	end
+-- ===== Cargar IDs del bundle =====
+local KEYS = { "idle", "walk", "run", "jump", "fall", "climb", "swim" }
 
-	local desc = humanoid:GetAppliedDescription()
-	desc:AddEmote(emoteData.Name, emoteData.Id)
-	humanoid:ApplyDescription(desc)
-
-	pcall(function()
-		humanoid:PlayEmote(emoteData.Name)
-	end)
-
-	isAttacking = true
-	activeFlingPower = emoteData.FlingPower
-	table.clear(hitDebounce)
-
-	task.wait(0.1)
-	local animator = humanoid:FindFirstChildOfClass("Animator")
-	if animator then
-		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-			if track.Priority == Enum.AnimationPriority.Action or track.Priority == Enum.AnimationPriority.Core then
-				currentTrack = track
-			end
-		end
-	end
-
-	task.delay(emoteData.Duration, function()
-		if activeFlingPower == emoteData.FlingPower then
-			isAttacking = false
-		end
-	end)
+local function resolveAnimId(assetId)
+    local ok, model = pcall(function() return InsertService:LoadAsset(assetId) end)
+    if ok and model then
+        local anim = model:FindFirstChildWhichIsA("Animation", true)
+        if anim and anim.AnimationId ~= "" then
+            local id = anim.AnimationId
+            model:Destroy()
+            return id
+        end
+        model:Destroy()
+    end
+    return "rbxassetid://" .. assetId
 end
 
--- Configurar detección de impacto en el personaje
-local function setupCharacterHitbox(character)
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.Touched:Connect(function(hit)
-				if not isAttacking then return end
-				
-				local targetChar = hit:FindFirstAncestorOfClass("Model")
-				if targetChar and targetChar ~= character then
-					local targetHumanoid = targetChar:FindFirstChildOfClass("Humanoid")
-					if targetHumanoid and not hitDebounce[targetChar] then
-						hitDebounce[targetChar] = true
-						flingEvent:FireServer(targetChar, activeFlingPower)
-						
-						task.delay(0.45, function()
-							hitDebounce[targetChar] = nil
-						end)
-					end
-				end
-			end)
-		end
-	end
+task.spawn(function()
+    local ok, info = pcall(function()
+        return AvatarEditorService:GetItemDetails(BUNDLE_ID, Enum.AvatarItemType.Bundle)
+    end)
+    if not ok or not info or not info.BundledItems then
+        status.Text = "No se pudo leer el bundle"
+        return
+    end
+    for _, item in ipairs(info.BundledItems) do
+        local n = string.lower(item.Name or "")
+        for _, key in ipairs(KEYS) do
+            if string.find(n, key) and not ghostIds[key] then
+                ghostIds[key] = resolveAnimId(item.Id)
+            end
+        end
+    end
+    local count = 0
+    for _ in pairs(ghostIds) do count += 1 end
+    status.Text = count .. " animaciones del pack cargadas"
+end)
+
+-- ===== Animaciones =====
+local function setAnims(char, useGhost)
+    local animate = char:FindFirstChild("Animate")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not animate or not hum then return end
+
+    for key, ghostId in pairs(ghostIds) do
+        local folder = animate:FindFirstChild(key)
+        if folder then
+            for _, anim in ipairs(folder:GetChildren()) do
+                if anim:IsA("Animation") then
+                    local k = key .. "/" .. anim.Name
+                    if useGhost then
+                        if not originals[k] then originals[k] = anim.AnimationId end
+                        anim.AnimationId = ghostId
+                    elseif originals[k] then
+                        anim.AnimationId = originals[k]
+                    end
+                end
+            end
+        end
+    end
+
+    for _, t in ipairs(hum:GetPlayingAnimationTracks()) do t:Stop() end
+    animate.Disabled = true
+    task.wait()
+    animate.Disabled = false
+
+    if not useGhost then originals = {} end
 end
 
--- Inicializar menú y botones verdes
-local listFrame = createMenu()
-
-for i, emote in ipairs(EMOTES) do
-	local btn = Instance.new("TextButton")
-	btn.Name = emote.Name
-	btn.Size = UDim2.new(1, 0, 0, 38)
-	btn.BackgroundColor3 = Color3.fromRGB(30, 115, 62) -- Botón verde
-	btn.Text = emote.Name .. "  [Fling: " .. emote.FlingPower .. "]"
-	btn.TextColor3 = Color3.fromRGB(240, 255, 245)
-	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 13
-	btn.LayoutOrder = i
-	btn.Parent = listFrame
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = btn
-
-	local btnStroke = Instance.new("UIStroke")
-	btnStroke.Color = Color3.fromRGB(55, 185, 105)
-	btnStroke.Thickness = 1
-	btnStroke.Parent = btn
-
-	btn.MouseButton1Click:Connect(function()
-		playEmoteWithFling(emote)
-	end)
+-- ===== Noclip =====
+local function startNoclip()
+    savedCollide = {}
+    noclipConn = RunService.Stepped:Connect(function()
+        local char = player.Character
+        if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if savedCollide[p] == nil then savedCollide[p] = p.CanCollide end
+                p.CanCollide = false
+            end
+        end
+    end)
 end
 
-if player.Character then
-	setupCharacterHitbox(player.Character)
+local function stopNoclip()
+    if noclipConn then noclipConn:Disconnect() noclipConn = nil end
+    for p, v in pairs(savedCollide) do
+        if p and p.Parent then p.CanCollide = v end
+    end
+    savedCollide = {}
 end
-player.CharacterAdded:Connect(setupCharacterHitbox)
+
+-- ===== Activar / desactivar =====
+local function setGhost(state)
+    ghostOn = state
+    toggle.Text = "FANTASMA VISIBLE: " .. (state and "ON" or "OFF")
+    toggle.BackgroundColor3 = state and Color3.fromRGB(50, 150, 80) or Color3.fromRGB(150, 50, 50)
+    if state then startNoclip() else stopNoclip() end
+    if player.Character then setAnims(player.Character, state) end
+end
+
+toggle.MouseButton1Click:Connect(function() setGhost(not ghostOn) end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    if ghostOn then setGhost(false) end
+    gui:Destroy()
+end)
+
+-- al reaparecer con el modo activo
+player.CharacterAdded:Connect(function(char)
+    if ghostOn then
+        char:WaitForChild("Humanoid")
+        char:WaitForChild("Animate")
+        task.wait(0.5)
+        originals = {}
+        savedCollide = {}
+        setAnims(char, true)
+    end
+end)
