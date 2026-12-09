@@ -1,4 +1,4 @@
---// ANIMACIONES ÚNICAS GUI (v6.2 - FIX DELTA X / LIVE)
+--// ANIMACIONES ÚNICAS GUI (v6.3 - + BLACK HOLE RING)
 --// LocalScript en StarterPlayer > StarterPlayerScripts, o ejecutar con executor
 
 if getgenv and getgenv().AnimUnicasLoaded then
@@ -72,8 +72,8 @@ local noclipSaved = {}
 
 local hiddenfling = false
 
-local blackHoleOn = false
-local blackHoleStrength = 250
+local magnetOn = false
+local magnetStrength = 250
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude or Enum.RaycastFilterType.Blacklist
@@ -100,7 +100,7 @@ local function toAnimId(val)
 	return "rbxassetid://" .. s
 end
 
--- ========= RESOLVER ID (Studio opcional, live usa el ID directo) =========
+-- ========= RESOLVER ID =========
 local function resolveId(id)
 	local formatted = toAnimId(id)
 	if not formatted then return nil end
@@ -133,7 +133,6 @@ local function categorizePack(str, prefix)
 	return nil
 end
 
--- Live-safe: los Items de un bundle de animación YA son Animation assets.
 local function loadBundlePack(bundleId, prefix, manualMap)
 	local ids = {}
 	local all = {}
@@ -334,11 +333,12 @@ parentGui(gui)
 local GREEN = Color3.fromRGB(40, 190, 90)
 local DARK = Color3.fromRGB(18, 40, 26)
 local BTN = Color3.fromRGB(30, 140, 70)
-local FULL_H = 500
+local RED = Color3.fromRGB(190, 40, 40)
+local FULL_H = 545
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 260, 0, FULL_H)
-main.Position = UDim2.new(0.5, -130, 0.5, -250)
+main.Position = UDim2.new(0.5, -130, 0.5, -270)
 main.BackgroundColor3 = DARK
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
@@ -383,7 +383,7 @@ local function smallBtn(text, xOffset)
 end
 local minBtn = smallBtn("-", -58)
 local closeBtn = smallBtn("X", -30)
-closeBtn.BackgroundColor3 = Color3.fromRGB(190, 50, 50)
+closeBtn.BackgroundColor3 = RED
 
 local content = Instance.new("Frame")
 content.Size = UDim2.new(1, 0, 1, -30)
@@ -548,17 +548,33 @@ flingBtn.BorderSizePixel = 0
 flingBtn.Parent = content
 Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0, 8)
 
-local blackHoleBtn = Instance.new("TextButton")
-blackHoleBtn.Size = UDim2.new(1, -20, 0, 32)
-blackHoleBtn.Position = UDim2.new(0, 10, 0, 438)
-blackHoleBtn.BackgroundColor3 = BTN
-blackHoleBtn.Text = "BLACK HOLE: OFF"
-blackHoleBtn.TextColor3 = Color3.new(1, 1, 1)
-blackHoleBtn.Font = Enum.Font.GothamBold
-blackHoleBtn.TextSize = 14
-blackHoleBtn.BorderSizePixel = 0
-blackHoleBtn.Parent = content
-Instance.new("UICorner", blackHoleBtn).CornerRadius = UDim.new(0, 8)
+local magnetBtn = Instance.new("TextButton")
+magnetBtn.Size = UDim2.new(1, -20, 0, 32)
+magnetBtn.Position = UDim2.new(0, 10, 0, 438)
+magnetBtn.BackgroundColor3 = BTN
+magnetBtn.Text = "IMÁN: OFF"
+magnetBtn.TextColor3 = Color3.new(1, 1, 1)
+magnetBtn.Font = Enum.Font.GothamBold
+magnetBtn.TextSize = 14
+magnetBtn.BorderSizePixel = 0
+magnetBtn.Parent = content
+Instance.new("UICorner", magnetBtn).CornerRadius = UDim.new(0, 8)
+
+-- ===== BOTÓN BLACK HOLE (rojo) =====
+local ringBtn = Instance.new("TextButton")
+ringBtn.Size = UDim2.new(1, -20, 0, 34)
+ringBtn.Position = UDim2.new(0, 10, 0, 478)
+ringBtn.BackgroundColor3 = RED
+ringBtn.Text = "BLACK HOLE"
+ringBtn.TextColor3 = Color3.new(1, 1, 1)
+ringBtn.Font = Enum.Font.GothamBold
+ringBtn.TextSize = 15
+ringBtn.BorderSizePixel = 0
+ringBtn.Parent = content
+Instance.new("UICorner", ringBtn).CornerRadius = UDim.new(0, 8)
+local ringStroke = Instance.new("UIStroke", ringBtn)
+ringStroke.Color = Color3.fromRGB(255, 120, 120)
+ringStroke.Thickness = 1
 
 -- ========= GUI MODO GUSANIN =========
 local wormGui = Instance.new("ScreenGui")
@@ -569,7 +585,7 @@ parentGui(wormGui)
 
 local wormFrame = Instance.new("Frame")
 wormFrame.Size = UDim2.new(0, 180, 0, 44)
-wormFrame.Position = UDim2.new(0.5, 145, 0.5, -250)
+wormFrame.Position = UDim2.new(0.5, 145, 0.5, -270)
 wormFrame.BackgroundColor3 = DARK
 wormFrame.BorderSizePixel = 0
 wormFrame.Active = true
@@ -591,7 +607,6 @@ wormBtn.BorderSizePixel = 0
 wormBtn.Parent = wormFrame
 Instance.new("UICorner", wormBtn).CornerRadius = UDim.new(0, 8)
 
--- arrastrar (sobre el botón, que sí recibe input)
 do
 	local dragging, dragStart, startPos
 	connect(wormBtn.InputBegan, function(i)
@@ -624,7 +639,6 @@ updateLoadedLabel = function()
 		" | Gusanin: " .. m("WRun", "C") .. " " .. m("WIdle", "Q") .. " " .. m("WJump", "S")
 end
 
--- arrastrar menú principal
 do
 	local dragging, dragStart, startPos
 	connect(title.InputBegan, function(i)
@@ -647,7 +661,6 @@ do
 	end)
 end
 
--- ========= SUBIR / BAJAR =========
 local function holdButton(btn, setter)
 	connect(btn.InputBegan, function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then setter(true) end
@@ -840,24 +853,24 @@ task.spawn(function()
 	end
 end)
 
--- ========= BLACK HOLE =========
-local function setBlackHole(on)
-	blackHoleOn = on
-	if blackHoleOn then
-		blackHoleBtn.Text = "BLACK HOLE: ON"
-		blackHoleBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+-- ========= IMÁN =========
+local function setMagnet(on)
+	magnetOn = on
+	if magnetOn then
+		magnetBtn.Text = "IMÁN: ON"
+		magnetBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
 	else
-		blackHoleBtn.Text = "BLACK HOLE: OFF"
-		blackHoleBtn.BackgroundColor3 = BTN
+		magnetBtn.Text = "IMÁN: OFF"
+		magnetBtn.BackgroundColor3 = BTN
 	end
 end
 
-connect(blackHoleBtn.MouseButton1Click, function()
-	setBlackHole(not blackHoleOn)
+connect(magnetBtn.MouseButton1Click, function()
+	setMagnet(not magnetOn)
 end)
 
 connect(RunService.Heartbeat, function()
-	if closed or not blackHoleOn or not root or not root.Parent then return end
+	if closed or not magnetOn or not root or not root.Parent then return end
 	local center = root.Position
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		if obj:IsA("BasePart") and not obj.Anchored then
@@ -868,7 +881,7 @@ connect(RunService.Heartbeat, function()
 				local delta = center - obj.Position
 				local dist = delta.Magnitude
 				if dist > 0.5 then
-					obj.AssemblyLinearVelocity = delta.Unit * math.min(blackHoleStrength, dist * 12)
+					obj.AssemblyLinearVelocity = delta.Unit * math.min(magnetStrength, dist * 12)
 				end
 			end
 		end
@@ -884,16 +897,529 @@ connect(minBtn.MouseButton1Click, function()
 	minBtn.Text = minimized and "+" or "-"
 end)
 
+-- ========= BLACK HOLE (anillo) =========
+local ringLoaded = false
+
+local RING_SCRIPT = [==[
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
+local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local genv = (getgenv and getgenv()) or _G
+
+local function playSound(soundId)
+	local sound = Instance.new("Sound")
+	sound.SoundId = "rbxassetid://" .. soundId
+	sound.Parent = SoundService
+	sound:Play()
+	sound.Ended:Connect(function()
+		sound:Destroy()
+	end)
+end
+
+pcall(playSound, "2865227271")
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SuperRingPartsGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 300, 0, 560)
+MainFrame.Position = UDim2.new(0.5, -150, 0.5, -280)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 20)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.Text = "Super Ring Parts V6 by lukas"
+Title.TextColor3 = Color3.fromRGB(0, 0, 0)
+Title.BackgroundColor3 = Color3.fromRGB(0, 204, 204)
+Title.Font = Enum.Font.Fondamento
+Title.TextSize = 22
+Title.Active = true
+Title.Parent = MainFrame
+Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 20)
+
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Size = UDim2.new(0.8, 0, 0, 40)
+ToggleButton.Position = UDim2.new(0.1, 0, 0.1, 0)
+ToggleButton.Text = "Ring Off"
+ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+ToggleButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+ToggleButton.Font = Enum.Font.Fondamento
+ToggleButton.TextSize = 18
+ToggleButton.Parent = MainFrame
+Instance.new("UICorner", ToggleButton).CornerRadius = UDim.new(0, 10)
+
+local config = {
+	radius = 50,
+	height = 100,
+	rotationSpeed = 10,
+	attractionStrength = 1000,
+}
+
+local function saveConfig()
+	if not writefile then return end
+	pcall(function()
+		writefile("SuperRingPartsConfig.txt", HttpService:JSONEncode(config))
+	end)
+end
+
+local function loadConfig()
+	if not (isfile and readfile) then return end
+	pcall(function()
+		if isfile("SuperRingPartsConfig.txt") then
+			config = HttpService:JSONDecode(readfile("SuperRingPartsConfig.txt"))
+		end
+	end)
+end
+
+pcall(loadConfig)
+
+local function createControl(name, positionY, color, labelText, defaultValue, callback)
+	local DecreaseButton = Instance.new("TextButton")
+	DecreaseButton.Size = UDim2.new(0.2, 0, 0, 40)
+	DecreaseButton.Position = UDim2.new(0.1, 0, positionY, 0)
+	DecreaseButton.Text = "-"
+	DecreaseButton.BackgroundColor3 = color
+	DecreaseButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+	DecreaseButton.Font = Enum.Font.Fondamento
+	DecreaseButton.TextSize = 18
+	DecreaseButton.Parent = MainFrame
+
+	local IncreaseButton = Instance.new("TextButton")
+	IncreaseButton.Size = UDim2.new(0.2, 0, 0, 40)
+	IncreaseButton.Position = UDim2.new(0.7, 0, positionY, 0)
+	IncreaseButton.Text = "+"
+	IncreaseButton.BackgroundColor3 = color
+	IncreaseButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+	IncreaseButton.Font = Enum.Font.Fondamento
+	IncreaseButton.TextSize = 18
+	IncreaseButton.Parent = MainFrame
+
+	local Display = Instance.new("TextLabel")
+	Display.Size = UDim2.new(0.4, 0, 0, 40)
+	Display.Position = UDim2.new(0.3, 0, positionY, 0)
+	Display.Text = labelText .. ": " .. defaultValue
+	Display.BackgroundColor3 = Color3.fromRGB(255, 153, 51)
+	Display.TextColor3 = Color3.fromRGB(0, 0, 0)
+	Display.Font = Enum.Font.Fondamento
+	Display.TextSize = 18
+	Display.Parent = MainFrame
+
+	local TextBox = Instance.new("TextBox")
+	TextBox.Size = UDim2.new(0.8, 0, 0, 35)
+	TextBox.Position = UDim2.new(0.1, 0, positionY + 0.1, 0)
+	TextBox.PlaceholderText = "Enter " .. labelText
+	TextBox.BackgroundColor3 = Color3.fromRGB(0, 0, 255)
+	TextBox.TextColor3 = Color3.fromRGB(0, 0, 0)
+	TextBox.Font = Enum.Font.Fondamento
+	TextBox.TextSize = 18
+	TextBox.Parent = MainFrame
+	Instance.new("UICorner", TextBox).CornerRadius = UDim.new(0, 10)
+
+	DecreaseButton.MouseButton1Click:Connect(function()
+		local value = tonumber(Display.Text:match("%d+"))
+		value = math.max(0, value - 10)
+		Display.Text = labelText .. ": " .. value
+		callback(value)
+		playSound("12221967")
+		saveConfig()
+	end)
+
+	IncreaseButton.MouseButton1Click:Connect(function()
+		local value = tonumber(Display.Text:match("%d+"))
+		value = math.min(10000, value + 10)
+		Display.Text = labelText .. ": " .. value
+		callback(value)
+		playSound("12221967")
+		saveConfig()
+	end)
+
+	TextBox.FocusLost:Connect(function(enterPressed)
+		if enterPressed then
+			local newValue = tonumber(TextBox.Text)
+			if newValue then
+				newValue = math.clamp(newValue, 0, 10000)
+				Display.Text = labelText .. ": " .. newValue
+				TextBox.Text = ""
+				callback(newValue)
+				playSound("12221967")
+				saveConfig()
+			else
+				TextBox.Text = ""
+			end
+		end
+	end)
+end
+
+createControl("Radius", 0.2, Color3.fromRGB(153, 153, 0), "Radius", config.radius, function(value)
+	config.radius = value
+end)
+
+createControl("Height", 0.4, Color3.fromRGB(153, 0, 153), "Height", config.height, function(value)
+	config.height = value
+end)
+
+createControl("RotationSpeed", 0.6, Color3.fromRGB(0, 153, 153), "Rotation Speed", config.rotationSpeed, function(value)
+	config.rotationSpeed = value
+end)
+
+createControl("AttractionStrength", 0.8, Color3.fromRGB(153, 0, 0), "Attraction Strength", config.attractionStrength, function(value)
+	config.attractionStrength = value
+end)
+
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Size = UDim2.new(0, 30, 0, 30)
+MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
+MinimizeButton.Text = "-"
+MinimizeButton.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+MinimizeButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+MinimizeButton.Font = Enum.Font.Fondamento
+MinimizeButton.TextSize = 15
+MinimizeButton.Parent = MainFrame
+Instance.new("UICorner", MinimizeButton).CornerRadius = UDim.new(0, 15)
+
+local CloseButton = Instance.new("TextButton")
+CloseButton.Size = UDim2.new(0, 30, 0, 30)
+CloseButton.Position = UDim2.new(1, -70, 0, 5)
+CloseButton.Text = "X"
+CloseButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+CloseButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+CloseButton.Font = Enum.Font.Fondamento
+CloseButton.TextSize = 15
+CloseButton.Parent = MainFrame
+Instance.new("UICorner", CloseButton).CornerRadius = UDim.new(0, 15)
+
+CloseButton.MouseButton1Click:Connect(function()
+	ScreenGui:Destroy()
+end)
+
+local minimized = false
+MinimizeButton.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	if minimized then
+		MainFrame:TweenSize(UDim2.new(0, 300, 0, 40), "Out", "Quad", 0.3, true)
+		MinimizeButton.Text = "+"
+		for _, child in pairs(MainFrame:GetChildren()) do
+			if child:IsA("GuiObject") and child ~= Title and child ~= MinimizeButton and child ~= CloseButton then
+				child.Visible = false
+			end
+		end
+	else
+		MainFrame:TweenSize(UDim2.new(0, 300, 0, 560), "Out", "Quad", 0.3, true)
+		MinimizeButton.Text = "-"
+		for _, child in pairs(MainFrame:GetChildren()) do
+			if child:IsA("GuiObject") then
+				child.Visible = true
+			end
+		end
+	end
+	playSound("12221967")
+end)
+
+local dragging, dragStart, startPos
+local function beginDrag(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = MainFrame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end
+MainFrame.InputBegan:Connect(beginDrag)
+Title.InputBegan:Connect(beginDrag)
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
+
+local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+
+local Folder = Instance.new("Folder", Workspace)
+local Part = Instance.new("Part", Folder)
+local Attachment1 = Instance.new("Attachment", Part)
+Part.Anchored = true
+Part.CanCollide = false
+Part.Transparency = 1
+
+if not genv.Network then
+	genv.Network = {
+		BaseParts = {},
+		Velocity = Vector3.new(14.46262424, 14.46262424, 14.46262424)
+	}
+
+	genv.Network.RetainPart = function(Part)
+		if typeof(Part) == "Instance" and Part:IsA("BasePart") and Part:IsDescendantOf(Workspace) then
+			table.insert(genv.Network.BaseParts, Part)
+			Part.CustomPhysicalProperties = PhysicalProperties.new(0, 0, 0, 0, 0)
+			Part.CanCollide = false
+		end
+	end
+
+	local function EnablePartControl()
+		LocalPlayer.ReplicationFocus = Workspace
+		RunService.Heartbeat:Connect(function()
+			if sethiddenproperty then
+				pcall(sethiddenproperty, LocalPlayer, "SimulationRadius", math.huge)
+			end
+			for _, P in pairs(genv.Network.BaseParts) do
+				if P:IsDescendantOf(Workspace) then
+					P.Velocity = genv.Network.Velocity
+				end
+			end
+		end)
+	end
+
+	EnablePartControl()
+end
+
+local ringPartsEnabled = false
+
+local function RetainPart(P)
+	if P:IsA("BasePart") and not P.Anchored and P:IsDescendantOf(workspace) then
+		if P.Parent == LocalPlayer.Character or P:IsDescendantOf(LocalPlayer.Character) then
+			return false
+		end
+		P.CustomPhysicalProperties = PhysicalProperties.new(0, 0, 0, 0, 0)
+		P.CanCollide = false
+		return true
+	end
+	return false
+end
+
+local parts = {}
+local function addPart(part)
+	if RetainPart(part) then
+		if not table.find(parts, part) then
+			table.insert(parts, part)
+		end
+	end
+end
+
+local function removePart(part)
+	local index = table.find(parts, part)
+	if index then
+		table.remove(parts, index)
+	end
+end
+
+for _, part in pairs(workspace:GetDescendants()) do
+	addPart(part)
+end
+
+workspace.DescendantAdded:Connect(addPart)
+workspace.DescendantRemoving:Connect(removePart)
+
+RunService.Heartbeat:Connect(function()
+	if not ringPartsEnabled then return end
+	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local tornadoCenter = hrp.Position
+		for _, part in pairs(parts) do
+			if part.Parent and not part.Anchored then
+				local pos = part.Position
+				local distance = (Vector3.new(pos.X, tornadoCenter.Y, pos.Z) - tornadoCenter).Magnitude
+				local angle = math.atan2(pos.Z - tornadoCenter.Z, pos.X - tornadoCenter.X)
+				local newAngle = angle + math.rad(config.rotationSpeed)
+				local targetPos = Vector3.new(
+					tornadoCenter.X + math.cos(newAngle) * math.min(config.radius, distance),
+					tornadoCenter.Y + (config.height * (math.abs(math.sin((pos.Y - tornadoCenter.Y) / config.height)))),
+					tornadoCenter.Z + math.sin(newAngle) * math.min(config.radius, distance)
+				)
+				local directionToTarget = (targetPos - part.Position).unit
+				part.Velocity = directionToTarget * config.attractionStrength
+			end
+		end
+	end
+end)
+
+ToggleButton.MouseButton1Click:Connect(function()
+	ringPartsEnabled = not ringPartsEnabled
+	ToggleButton.Text = ringPartsEnabled and "Tornado On" or "Tornado Off"
+	ToggleButton.BackgroundColor3 = ringPartsEnabled and Color3.fromRGB(50, 205, 50) or Color3.fromRGB(160, 82, 45)
+	playSound("12221967")
+end)
+
+local icon = ""
+pcall(function()
+	local userId = Players:GetUserIdFromNameAsync("Robloxlukasgames")
+	icon = Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+end)
+
+local function notify(title, text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = title,
+			Text = text,
+			Icon = icon,
+			Duration = 5
+		})
+	end)
+end
+
+task.spawn(function()
+	task.wait(1)
+	notify("Hey", "Enjoy the Script!")
+	task.wait(1)
+	notify("TIPS", "Click Textbox To edit Any of them")
+	task.wait(1)
+	notify("Credits", "On scriptblox!")
+end)
+
+local hue = 0
+RunService.Heartbeat:Connect(function()
+	hue = (hue + 0.01) % 1
+	MainFrame.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
+end)
+
+local textHue = 0
+RunService.Heartbeat:Connect(function()
+	textHue = (textHue + 0.01) % 1
+	Title.TextColor3 = Color3.fromHSV(textHue, 1, 1)
+end)
+
+local function extraButton(text, col, xPos)
+	local b = Instance.new("TextButton")
+	b.Parent = MainFrame
+	b.BackgroundColor3 = col
+	b.BorderSizePixel = 1
+	b.BorderColor3 = Color3.fromRGB(17, 17, 17)
+	b.Position = UDim2.new(xPos, 0, 1, -50)
+	b.Size = UDim2.new(0.2, 0, 0, 45)
+	b.Font = Enum.Font.Legacy
+	b.TextColor3 = Color3.fromRGB(242, 243, 243)
+	b.Text = text
+	b.TextSize = 16
+	b.TextScaled = true
+	b.TextWrapped = true
+	b.Active = true
+	return b
+end
+
+extraButton("Fly Gui", Color3.fromRGB(0, 0, 255), 0).MouseButton1Click:Connect(function()
+	loadstring(game:HttpGet("https://pastebin.com/raw/YSL3xKYU"))()
+end)
+
+extraButton("No Fall Dmg", Color3.fromRGB(255, 0, 0), 0.2).MouseButton1Click:Connect(function()
+	local runsvc = game:GetService("RunService")
+	local rstepped = runsvc.RenderStepped
+	local novel = Vector3.zero
+	local function nofalldamage(chr)
+		local root = chr:WaitForChild("HumanoidRootPart")
+		local con
+		con = runsvc.Heartbeat:Connect(function()
+			if not root.Parent then con:Disconnect() return end
+			local oldvel = root.AssemblyLinearVelocity
+			root.AssemblyLinearVelocity = novel
+			rstepped:Wait()
+			root.AssemblyLinearVelocity = oldvel
+		end)
+	end
+	nofalldamage(LocalPlayer.Character)
+	LocalPlayer.CharacterAdded:Connect(nofalldamage)
+end)
+
+extraButton("Noclip", Color3.fromRGB(0, 0, 0), 0.4).MouseButton1Click:Connect(function()
+	local clip = false
+	local con = RunService.Stepped:Connect(function()
+		if clip then return end
+		local c = LocalPlayer.Character
+		if c then
+			for _, v in pairs(c:GetDescendants()) do
+				if v:IsA("BasePart") and v.CanCollide then
+					v.CanCollide = false
+				end
+			end
+		end
+	end)
+	local function clipToggle()
+		clip = not clip
+	end
+	clipToggle()
+	con = con
+end)
+
+extraButton("Inf Jump", Color3.fromRGB(0, 255, 0), 0.6).MouseButton1Click:Connect(function()
+	UserInputService.JumpRequest:Connect(function()
+		local c = LocalPlayer.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+	end)
+end)
+
+extraButton("Inf Yield", Color3.fromRGB(0, 255, 255), 0.8).MouseButton1Click:Connect(function()
+	loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+end)
+]==]
+
+connect(ringBtn.MouseButton1Click, function()
+	if ringLoaded then
+		ringBtn.Text = "BLACK HOLE (activo)"
+		task.delay(1.2, function()
+			if not closed then ringBtn.Text = "BLACK HOLE" end
+		end)
+		return
+	end
+
+	if not loadstring then
+		ringBtn.Text = "BLACK HOLE: sin loadstring"
+		return
+	end
+
+	local fn, err = loadstring(RING_SCRIPT, "SuperRingParts")
+	if not fn then
+		warn("[AnimacionesUnicas] ring: " .. tostring(err))
+		ringBtn.Text = "BLACK HOLE: error"
+		return
+	end
+
+	ringLoaded = true
+	ringBtn.Text = "BLACK HOLE: ON"
+	ringBtn.BackgroundColor3 = Color3.fromRGB(120, 15, 15)
+
+	-- minimizar nuestro panel para no tapar el otro
+	minimized = true
+	content.Visible = false
+	main.Size = UDim2.new(0, 260, 0, 30)
+	main.Position = UDim2.new(0.5, -130, 0, 20)
+	minBtn.Text = "+"
+
+	local ok, e = pcall(fn)
+	if not ok then
+		warn("[AnimacionesUnicas] ring: " .. tostring(e))
+		ringBtn.Text = "BLACK HOLE: error"
+		ringLoaded = false
+	end
+end)
+
 connect(closeBtn.MouseButton1Click, function()
 	closed = true
 	setWormMode(false)
-	setBlackHole(false)
+	setMagnet(false)
 	setFling(false)
 	if speedOn then setSpeedMode(false) end
 	if noclipOn then setNoclip(false) end
 	stopFly()
 	stopAll()
 	if hum then hum.WalkSpeed = 16 end
+	local sg = lp:FindFirstChild("PlayerGui") and lp.PlayerGui:FindFirstChild("SuperRingPartsGUI")
+	if sg then sg:Destroy() end
 	for _, c in ipairs(conns) do
 		pcall(function() c:Disconnect() end)
 	end
