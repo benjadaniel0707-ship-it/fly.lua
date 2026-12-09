@@ -1,5 +1,6 @@
---// ANIMACIONES ÚNICAS GUI (v6)
---// v5 + FANTASMA VISIBLE (noclip) + TOUCH FLING + BIRD CUTE KAWAII (W EN FLY) + BLACK HOLE + MODO GUSANIN (BOTÓN APARTE)
+--// ANIMACIONES ÚNICAS GUI (v6.1 - FIX MODO GUSANIN + BUNDLES)
+--// Colocar como LocalScript en StarterPlayer > StarterPlayerScripts
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -25,6 +26,25 @@ local FLASH_BUNDLE = 278807815842060        -- Flash Speedster Animation Pack
 local BIRD_BUNDLE  = 165039665882098        -- Bird Cute Kawaii
 local WORM_BUNDLE  = 64947377497157         -- Wiggly Worm Animation Pack
 
+-- Si algún bundle no resuelve automáticamente en Studio, podés poner los IDs directos acá:
+local MANUAL_PACKS = {
+	Flash = {
+		-- SRun  = "",
+		-- SIdle = "",
+		-- SJump = "",
+		-- SFall = "",
+	},
+	Worm = {
+		-- WRun  = "",
+		-- WIdle = "",
+		-- WJump = "",
+		-- WFall = "",
+	},
+	Bird = {
+		-- FlyBack = "",
+	},
+}
+
 -- ========= VARIABLES =========
 local conns = {}
 local char, hum, root, animator
@@ -43,14 +63,14 @@ local updateLoadedLabel = function() end
 local speedOn = false
 local runSpeed = 100
 local origWalk = 16
-local packIds = nil      -- { SRun=, SIdle=, SJump=, SFall= }
+local packIds = nil
 local packBusy = false
 
 -- modo gusanin (botón aparte + movimiento lento)
 local wormOn = false
 local wormWalkSpeed = 7
 local wormPrevWalk = 16
-local wormIds = nil      -- { WRun=, WIdle=, WJump=, WFall= }
+local wormIds = nil
 local wormBusy = false
 
 -- pack Bird Cute Kawaii (tecla W en fly)
@@ -59,7 +79,7 @@ local birdBusy = false
 
 -- fantasma visible (noclip)
 local noclipOn = false
-local noclipSaved = {}   -- partes a las que les quité la colisión
+local noclipSaved = {}
 
 -- touch fling
 local hiddenfling = false
@@ -86,62 +106,110 @@ local function parentGui(screenGui)
 	end
 end
 
+local function toAnimId(val)
+	if not val or val == "" then return nil end
+	local s = tostring(val)
+	if s:find("rbxassetid://") then return s end
+	return "rbxassetid://" .. s
+end
+
 -- ========= RESOLVER ID REAL DE LA ANIMACIÓN =========
 local function resolveId(id)
+	local rawUri = toAnimId(id)
 	local ok, objs = pcall(function()
-		return game:GetObjects("rbxassetid://" .. id)
+		return game:GetObjects(rawUri)
 	end)
 	if ok and objs and objs[1] then
 		local o = objs[1]
-		if o:IsA("Animation") then return o.AnimationId end
+		if o:IsA("Animation") and o.AnimationId ~= "" then
+			return toAnimId(o.AnimationId)
+		end
 		local a = o:FindFirstChildWhichIsA("Animation", true)
-		if a then return a.AnimationId end
+		if a and a.AnimationId ~= "" then
+			return toAnimId(a.AnimationId)
+		end
 	end
-	return "rbxassetid://" .. id
+	return rawUri
 end
 
 -- ========= PACKS DE ANIMACIÓN (bundle) =========
 local function categorizePack(str, prefix)
 	str = string.lower(str or "")
-	if str:find("run") then return prefix .. "Run" end
-	if str:find("walk") then return prefix .. "Walk" end
-	if str:find("jump") then return prefix .. "Jump" end
-	if str:find("fall") then return prefix .. "Fall" end
-	if str:find("idle") then return prefix .. "Idle" end
+	if str:find("run") or str:find("crawl") or str:find("wiggl") or str:find("move") then
+		return prefix .. "Run"
+	end
+	if str:find("walk") then
+		return prefix .. "Walk"
+	end
+	if str:find("jump") then
+		return prefix .. "Jump"
+	end
+	if str:find("fall") then
+		return prefix .. "Fall"
+	end
+	if str:find("idle") or str:find("stand") then
+		return prefix .. "Idle"
+	end
 	return nil
 end
 
-local function loadBundlePack(bundleId, prefix)
+local function extractAnimsFromAsset(assetId, prefix, outTable)
+	local ok2, objs = pcall(function()
+		return game:GetObjects(toAnimId(assetId))
+	end)
+	if not (ok2 and objs and objs[1]) then return end
+
+	local list = objs[1]:GetDescendants()
+	table.insert(list, objs[1])
+	for _, d in ipairs(list) do
+		if d:IsA("Animation") and d.AnimationId ~= "" then
+			local key = categorizePack(d.Parent and d.Parent.Name, prefix)
+				or categorizePack(d.Name, prefix)
+			if key and not outTable[key] then
+				outTable[key] = toAnimId(d.AnimationId)
+			end
+		end
+	end
+end
+
+local function loadBundlePack(bundleId, prefix, manualMap)
 	local ids = {}
+
+	-- 1) Aplicar IDs manuales si existen
+	for k, v in pairs(manualMap or {}) do
+		local formatted = toAnimId(v)
+		if formatted then
+			ids[k] = formatted
+		end
+	end
+
+	-- 2) Consultar detalles del bundle
 	local ok, details = pcall(function()
 		return AssetService:GetBundleDetailsAsync(bundleId)
 	end)
 	if ok and details and details.Items then
 		for _, item in ipairs(details.Items) do
-			if item.Type == "Asset" then
-				local ok2, objs = pcall(function()
-					return game:GetObjects("rbxassetid://" .. item.Id)
-				end)
-				if ok2 and objs and objs[1] then
-					local list = objs[1]:GetDescendants()
-					table.insert(list, objs[1])
-					for _, d in ipairs(list) do
-						if d:IsA("Animation") then
-							local key = categorizePack(d.Parent and d.Parent.Name, prefix)
-								or categorizePack(d.Name, prefix)
-								or categorizePack(item.Name, prefix)
-							if key and not ids[key] then
-								ids[key] = d.AnimationId
-							end
-						end
-					end
-				end
+			extractAnimsFromAsset(item.Id, prefix, ids)
+			local guessedKey = categorizePack(item.Name, prefix)
+			if guessedKey and not ids[guessedKey] then
+				ids[guessedKey] = resolveId(item.Id)
 			end
 		end
 	end
-	local runKey, walkKey = prefix .. "Run", prefix .. "Walk"
+
+	-- 3) Respaldos internos entre categorías del mismo pack
+	local runKey, walkKey, idleKey, jumpKey, fallKey =
+		prefix .. "Run", prefix .. "Walk", prefix .. "Idle", prefix .. "Jump", prefix .. "Fall"
+
 	if not ids[runKey] and ids[walkKey] then ids[runKey] = ids[walkKey] end
+	if not ids[runKey] and ids[idleKey] then ids[runKey] = ids[idleKey] end
+	if not ids[idleKey] and ids[runKey] then ids[idleKey] = ids[runKey] end
+	if not ids[jumpKey] and ids[runKey] then ids[jumpKey] = ids[runKey] end
+	if not ids[fallKey] and (ids[jumpKey] or ids[runKey]) then
+		ids[fallKey] = ids[jumpKey] or ids[runKey]
+	end
 	ids[walkKey] = nil
+
 	return ids
 end
 
@@ -151,7 +219,7 @@ local function ensurePack()
 		return
 	end
 	packBusy = true
-	packIds = loadBundlePack(FLASH_BUNDLE, "S")
+	packIds = loadBundlePack(FLASH_BUNDLE, "S", MANUAL_PACKS.Flash)
 	packBusy = false
 end
 
@@ -161,7 +229,7 @@ local function ensureWormPack()
 		return
 	end
 	wormBusy = true
-	wormIds = loadBundlePack(WORM_BUNDLE, "W")
+	wormIds = loadBundlePack(WORM_BUNDLE, "W", MANUAL_PACKS.Worm)
 	wormBusy = false
 end
 
@@ -172,30 +240,28 @@ local function ensureBirdAnim()
 		return
 	end
 	birdBusy = true
+
+	if MANUAL_PACKS.Bird and MANUAL_PACKS.Bird.FlyBack and MANUAL_PACKS.Bird.FlyBack ~= "" then
+		birdAnimId = resolveId(MANUAL_PACKS.Bird.FlyBack)
+		birdBusy = false
+		return
+	end
+
 	local foundId = nil
 	local ok, details = pcall(function()
 		return AssetService:GetBundleDetailsAsync(BIRD_BUNDLE)
 	end)
 	if ok and details and details.Items then
 		for _, item in ipairs(details.Items) do
-			if item.Type == "Asset" then
-				local ok2, objs = pcall(function()
-					return game:GetObjects("rbxassetid://" .. item.Id)
-				end)
-				if ok2 and objs and objs[1] then
-					local list = objs[1]:GetDescendants()
-					table.insert(list, objs[1])
-					for _, d in ipairs(list) do
-						if d:IsA("Animation") and d.AnimationId ~= "" then
-							foundId = d.AnimationId
-							break
-						end
-					end
-				end
+			local temp = {}
+			extractAnimsFromAsset(item.Id, "B", temp)
+			if temp.BRun or temp.BIdle or temp.BJump or temp.BFall then
+				foundId = temp.BRun or temp.BIdle or temp.BJump or temp.BFall
+				break
 			end
-			if foundId then break end
 		end
 	end
+
 	birdAnimId = foundId
 	birdBusy = false
 end
@@ -213,7 +279,9 @@ local function play(name)
 	if current ~= name then
 		if current and tracks[current] then tracks[current]:Stop(0.15) end
 		current = name
-		if t and loaded[name] then t:Play(0.15) end
+		if t and loaded[name] then
+			t:Play(0.15)
+		end
 	elseif t and loaded[name] and t.Looped and not t.IsPlaying then
 		t:Play(0.15)
 	end
@@ -226,6 +294,7 @@ local LOOPED = {
 }
 
 local function loadTrack(name, animId)
+	if not animId or animId == "" then return end
 	local a = Instance.new("Animation")
 	a.AnimationId = animId
 	local ok, t = pcall(function() return animator:LoadAnimation(a) end)
@@ -237,6 +306,9 @@ local function loadTrack(name, animId)
 			while t.Length == 0 and os.clock() - s < 6 do task.wait(0.1) end
 			loaded[name] = t.Length > 0
 			t.Looped = LOOPED[name] or false
+			if current == name and loaded[name] and not t.IsPlaying then
+				t:Play(0.15)
+			end
 			updateLoadedLabel()
 		end)
 	end
@@ -266,8 +338,9 @@ local function setupCharacter(c)
 		loadTrack(name, resolved[name])
 	end
 
-	-- pack Flash Speedster
 	local myAnimator = animator
+
+	-- pack Flash Speedster
 	task.spawn(function()
 		ensurePack()
 		if animator ~= myAnimator then return end
@@ -662,7 +735,6 @@ local function startFly()
 	flyBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
 end
 
--- aterrizaje automático: termina el fly y hace el emote de aterrizaje
 local function doLand()
 	if landing then return end
 	stopFly()
@@ -710,12 +782,14 @@ local function setWormMode(on)
 		end
 		wormBtn.Text = "MODO GUSANIN: ON"
 		wormBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+		current = nil -- fuerza reproducir de inmediato la animación del gusanin
 	else
 		if hum then
 			hum.WalkSpeed = speedOn and runSpeed or wormPrevWalk
 		end
 		wormBtn.Text = "MODO GUSANIN: OFF"
 		wormBtn.BackgroundColor3 = BTN
+		current = nil
 	end
 end
 
@@ -747,7 +821,6 @@ connect(ghostBtn.MouseButton1Click, function()
 	setNoclip(not noclipOn)
 end)
 
--- se aplica en cada paso de física para que el juego no vuelva a activar la colisión
 connect(RunService.Stepped, function()
 	if closed or not noclipOn or not char then return end
 	for _, p in ipairs(char:GetDescendants()) do
@@ -874,7 +947,6 @@ connect(RunService.RenderStepped, function()
 		hum.WalkSpeed = wormWalkSpeed
 	end
 
-	-- aterrizando: se reproduce el emote completo
 	if landing then
 		if os.clock() >= landEnd then
 			landing = false
@@ -906,7 +978,6 @@ connect(RunService.RenderStepped, function()
 		bg.CFrame = cam.CFrame
 		moving = dir.Magnitude > 0.1
 
-		-- detectar suelo al ir hacia abajo
 		if dir.Y < -0.05 and os.clock() - flyStart > 0.6 then
 			local reach = 6 + flySpeed * 0.03
 			local hit = workspace:Raycast(root.Position, Vector3.new(0, -reach, 0), rayParams)
@@ -936,7 +1007,6 @@ connect(RunService.RenderStepped, function()
 			desired = "FlyMove"
 		end
 	elseif wormOn then
-		-- modo gusanin: Wiggly Worm Animation Pack (si no cargó, usa las normales)
 		if state == Enum.HumanoidStateType.Jumping then
 			desired = pick("WJump", "Jump")
 		elseif state == Enum.HumanoidStateType.Freefall then
@@ -947,7 +1017,6 @@ connect(RunService.RenderStepped, function()
 			desired = pick("WIdle", "Idle")
 		end
 	elseif speedOn then
-		-- súper velocidad: pack Flash Speedster (si no cargó, usa las normales)
 		if state == Enum.HumanoidStateType.Jumping then
 			desired = pick("SJump", "Jump")
 		elseif state == Enum.HumanoidStateType.Freefall then
@@ -965,7 +1034,7 @@ connect(RunService.RenderStepped, function()
 		desired = "Idle"
 	end
 	play(desired)
-	status.Text = "Animación: " .. desired
+	status.Text = "Animación: " .. desired .. (wormOn and " [GUSANIN]" or "")
 end)
 
 -- ========= RESPAWN =========
