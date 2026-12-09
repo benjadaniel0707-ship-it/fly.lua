@@ -1,5 +1,11 @@
---// ANIMACIONES ÚNICAS GUI (v6.1 - FIX MODO GUSANIN + BUNDLES)
---// Colocar como LocalScript en StarterPlayer > StarterPlayerScripts
+--// ANIMACIONES ÚNICAS GUI (v6.2 - FIX DELTA X / LIVE)
+--// LocalScript en StarterPlayer > StarterPlayerScripts, o ejecutar con executor
+
+if getgenv and getgenv().AnimUnicasLoaded then
+	warn("[AnimacionesUnicas] ya cargado")
+	return
+end
+if getgenv then getgenv().AnimUnicasLoaded = true end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,37 +18,24 @@ local cam = workspace.CurrentCamera
 
 -- ========= IDs DEL CATÁLOGO =========
 local RAW = {
-	Run      = "77006192486785",   -- COMIC RUN
-	Idle     = "100560542426315",  -- Terrified Scared Shaking Sit
-	Jump     = "98768793881080",   -- Jump Twirl
-	FlyIdle  = "76361248833307",   -- Godly Aura fly pose idle
-	FlyMove  = "140572381704161",  -- Flying Superhero
-	Land     = "86617727183442",   -- Slow Mo Backflip (aterrizaje)
-	FlyUp    = "106522459211648",  -- Superhero (al subir)
-	FlyDown  = "75576999498235",   -- Superman (al bajar)
+	Run      = "77006192486785",
+	Idle     = "100560542426315",
+	Jump     = "98768793881080",
+	FlyIdle  = "76361248833307",
+	FlyMove  = "140572381704161",
+	Land     = "86617727183442",
+	FlyUp    = "106522459211648",
+	FlyDown  = "75576999498235",
 }
 
-local FLASH_BUNDLE = 278807815842060        -- Flash Speedster Animation Pack
-local BIRD_BUNDLE  = 165039665882098        -- Bird Cute Kawaii
-local WORM_BUNDLE  = 64947377497157         -- Wiggly Worm Animation Pack
+local FLASH_BUNDLE = 278807815842060
+local BIRD_BUNDLE  = 165039665882098
+local WORM_BUNDLE  = 64947377497157
 
--- Si algún bundle no resuelve automáticamente en Studio, podés poner los IDs directos acá:
 local MANUAL_PACKS = {
-	Flash = {
-		-- SRun  = "",
-		-- SIdle = "",
-		-- SJump = "",
-		-- SFall = "",
-	},
-	Worm = {
-		-- WRun  = "",
-		-- WIdle = "",
-		-- WJump = "",
-		-- WFall = "",
-	},
-	Bird = {
-		-- FlyBack = "",
-	},
+	Flash = {},
+	Worm  = {},
+	Bird  = {},
 }
 
 -- ========= VARIABLES =========
@@ -59,37 +52,31 @@ local upHeld, downHeld = false, false
 local closed = false
 local updateLoadedLabel = function() end
 
--- súper velocidad
 local speedOn = false
 local runSpeed = 100
 local origWalk = 16
 local packIds = nil
 local packBusy = false
 
--- modo gusanin (botón aparte + movimiento lento)
 local wormOn = false
 local wormWalkSpeed = 7
 local wormPrevWalk = 16
 local wormIds = nil
 local wormBusy = false
 
--- pack Bird Cute Kawaii (tecla W en fly)
 local birdAnimId = nil
 local birdBusy = false
 
--- fantasma visible (noclip)
 local noclipOn = false
 local noclipSaved = {}
 
--- touch fling
 local hiddenfling = false
 
--- black hole
 local blackHoleOn = false
 local blackHoleStrength = 250
 
 local rayParams = RaycastParams.new()
-rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.FilterType = Enum.RaycastFilterType.Exclude or Enum.RaycastFilterType.Blacklist
 
 local function connect(signal, fn)
 	local c = signal:Connect(fn)
@@ -113,13 +100,14 @@ local function toAnimId(val)
 	return "rbxassetid://" .. s
 end
 
--- ========= RESOLVER ID REAL DE LA ANIMACIÓN =========
+-- ========= RESOLVER ID (Studio opcional, live usa el ID directo) =========
 local function resolveId(id)
-	local rawUri = toAnimId(id)
+	local formatted = toAnimId(id)
+	if not formatted then return nil end
 	local ok, objs = pcall(function()
-		return game:GetObjects(rawUri)
+		return game:GetObjects(formatted)
 	end)
-	if ok and objs and objs[1] then
+	if ok and type(objs) == "table" and objs[1] then
 		local o = objs[1]
 		if o:IsA("Animation") and o.AnimationId ~= "" then
 			return toAnimId(o.AnimationId)
@@ -129,80 +117,55 @@ local function resolveId(id)
 			return toAnimId(a.AnimationId)
 		end
 	end
-	return rawUri
+	return formatted
 end
 
--- ========= PACKS DE ANIMACIÓN (bundle) =========
+-- ========= PACKS =========
 local function categorizePack(str, prefix)
 	str = string.lower(str or "")
 	if str:find("run") or str:find("crawl") or str:find("wiggl") or str:find("move") then
 		return prefix .. "Run"
 	end
-	if str:find("walk") then
-		return prefix .. "Walk"
-	end
-	if str:find("jump") then
-		return prefix .. "Jump"
-	end
-	if str:find("fall") then
-		return prefix .. "Fall"
-	end
-	if str:find("idle") or str:find("stand") then
-		return prefix .. "Idle"
-	end
+	if str:find("walk") then return prefix .. "Walk" end
+	if str:find("jump") then return prefix .. "Jump" end
+	if str:find("fall") or str:find("freefall") then return prefix .. "Fall" end
+	if str:find("idle") or str:find("stand") then return prefix .. "Idle" end
 	return nil
 end
 
-local function extractAnimsFromAsset(assetId, prefix, outTable)
-	local ok2, objs = pcall(function()
-		return game:GetObjects(toAnimId(assetId))
-	end)
-	if not (ok2 and objs and objs[1]) then return end
-
-	local list = objs[1]:GetDescendants()
-	table.insert(list, objs[1])
-	for _, d in ipairs(list) do
-		if d:IsA("Animation") and d.AnimationId ~= "" then
-			local key = categorizePack(d.Parent and d.Parent.Name, prefix)
-				or categorizePack(d.Name, prefix)
-			if key and not outTable[key] then
-				outTable[key] = toAnimId(d.AnimationId)
-			end
-		end
-	end
-end
-
+-- Live-safe: los Items de un bundle de animación YA son Animation assets.
 local function loadBundlePack(bundleId, prefix, manualMap)
 	local ids = {}
+	local all = {}
 
-	-- 1) Aplicar IDs manuales si existen
 	for k, v in pairs(manualMap or {}) do
 		local formatted = toAnimId(v)
-		if formatted then
-			ids[k] = formatted
-		end
+		if formatted then ids[k] = formatted end
 	end
 
-	-- 2) Consultar detalles del bundle
 	local ok, details = pcall(function()
-		return AssetService:GetBundleDetailsAsync(bundleId)
+		return AssetService:GetBundleDetailsAsync(tonumber(bundleId) or bundleId)
 	end)
-	if ok and details and details.Items then
+
+	if ok and type(details) == "table" and details.Items then
 		for _, item in ipairs(details.Items) do
-			extractAnimsFromAsset(item.Id, prefix, ids)
-			local guessedKey = categorizePack(item.Name, prefix)
-			if guessedKey and not ids[guessedKey] then
-				ids[guessedKey] = resolveId(item.Id)
+			if item.Id then
+				local animId = "rbxassetid://" .. tostring(item.Id)
+				table.insert(all, animId)
+				local key = categorizePack(item.Name, prefix)
+				if key and not ids[key] then
+					ids[key] = animId
+				end
 			end
 		end
 	end
 
-	-- 3) Respaldos internos entre categorías del mismo pack
 	local runKey, walkKey, idleKey, jumpKey, fallKey =
 		prefix .. "Run", prefix .. "Walk", prefix .. "Idle", prefix .. "Jump", prefix .. "Fall"
 
 	if not ids[runKey] and ids[walkKey] then ids[runKey] = ids[walkKey] end
 	if not ids[runKey] and ids[idleKey] then ids[runKey] = ids[idleKey] end
+	if not ids[runKey] and all[1] then ids[runKey] = all[1] end
 	if not ids[idleKey] and ids[runKey] then ids[idleKey] = ids[runKey] end
 	if not ids[jumpKey] and ids[runKey] then ids[jumpKey] = ids[runKey] end
 	if not ids[fallKey] and (ids[jumpKey] or ids[runKey]) then
@@ -214,59 +177,57 @@ local function loadBundlePack(bundleId, prefix, manualMap)
 end
 
 local function ensurePack()
-	if packIds or packBusy then
-		while packBusy do task.wait(0.1) end
-		return
+	if packIds then return end
+	if packBusy then
+		local t0 = os.clock()
+		while packBusy and os.clock() - t0 < 15 do task.wait(0.1) end
+		if packIds then return end
 	end
 	packBusy = true
-	packIds = loadBundlePack(FLASH_BUNDLE, "S", MANUAL_PACKS.Flash)
+	local ok, res = pcall(loadBundlePack, FLASH_BUNDLE, "S", MANUAL_PACKS.Flash)
+	packIds = (ok and type(res) == "table") and res or {}
 	packBusy = false
 end
 
 local function ensureWormPack()
-	if wormIds or wormBusy then
-		while wormBusy do task.wait(0.1) end
-		return
+	if wormIds then return end
+	if wormBusy then
+		local t0 = os.clock()
+		while wormBusy and os.clock() - t0 < 15 do task.wait(0.1) end
+		if wormIds then return end
 	end
 	wormBusy = true
-	wormIds = loadBundlePack(WORM_BUNDLE, "W", MANUAL_PACKS.Worm)
+	local ok, res = pcall(loadBundlePack, WORM_BUNDLE, "W", MANUAL_PACKS.Worm)
+	wormIds = (ok and type(res) == "table") and res or {}
 	wormBusy = false
 end
 
--- ========= PACK BIRD CUTE KAWAII (bundle) =========
 local function ensureBirdAnim()
-	if birdAnimId or birdBusy then
-		while birdBusy do task.wait(0.1) end
+	if birdAnimId then return end
+	if birdBusy then
+		local t0 = os.clock()
+		while birdBusy and os.clock() - t0 < 15 do task.wait(0.1) end
 		return
 	end
 	birdBusy = true
 
-	if MANUAL_PACKS.Bird and MANUAL_PACKS.Bird.FlyBack and MANUAL_PACKS.Bird.FlyBack ~= "" then
+	if MANUAL_PACKS.Bird.FlyBack and MANUAL_PACKS.Bird.FlyBack ~= "" then
 		birdAnimId = resolveId(MANUAL_PACKS.Bird.FlyBack)
 		birdBusy = false
 		return
 	end
 
-	local foundId = nil
 	local ok, details = pcall(function()
-		return AssetService:GetBundleDetailsAsync(BIRD_BUNDLE)
+		return AssetService:GetBundleDetailsAsync(tonumber(BIRD_BUNDLE) or BIRD_BUNDLE)
 	end)
-	if ok and details and details.Items then
-		for _, item in ipairs(details.Items) do
-			local temp = {}
-			extractAnimsFromAsset(item.Id, "B", temp)
-			if temp.BRun or temp.BIdle or temp.BJump or temp.BFall then
-				foundId = temp.BRun or temp.BIdle or temp.BJump or temp.BFall
-				break
-			end
-		end
+	if ok and type(details) == "table" and details.Items and details.Items[1] and details.Items[1].Id then
+		birdAnimId = "rbxassetid://" .. tostring(details.Items[1].Id)
 	end
 
-	birdAnimId = foundId
 	birdBusy = false
 end
 
--- ========= ANIMACIONES AUTOMÁTICAS =========
+-- ========= ANIMACIONES =========
 local function stopAll()
 	for _, t in pairs(tracks) do
 		if t.IsPlaying then t:Stop(0.15) end
@@ -275,13 +236,12 @@ local function stopAll()
 end
 
 local function play(name)
+	if not name then return end
 	local t = tracks[name]
 	if current ~= name then
 		if current and tracks[current] then tracks[current]:Stop(0.15) end
 		current = name
-		if t and loaded[name] then
-			t:Play(0.15)
-		end
+		if t and loaded[name] then t:Play(0.15) end
 	elseif t and loaded[name] and t.Looped and not t.IsPlaying then
 		t:Play(0.15)
 	end
@@ -294,42 +254,44 @@ local LOOPED = {
 }
 
 local function loadTrack(name, animId)
-	if not animId or animId == "" then return end
+	if not animId or animId == "" or not animator then return end
 	local a = Instance.new("Animation")
 	a.AnimationId = animId
 	local ok, t = pcall(function() return animator:LoadAnimation(a) end)
-	if ok and t then
-		t.Priority = Enum.AnimationPriority.Action4
-		tracks[name] = t
-		task.spawn(function()
-			local s = os.clock()
-			while t.Length == 0 and os.clock() - s < 6 do task.wait(0.1) end
-			loaded[name] = t.Length > 0
-			t.Looped = LOOPED[name] or false
-			if current == name and loaded[name] and not t.IsPlaying then
-				t:Play(0.15)
-			end
-			updateLoadedLabel()
-		end)
-	end
+	if not (ok and t) then return end
+	t.Priority = Enum.AnimationPriority.Action4
+	tracks[name] = t
+	task.spawn(function()
+		local s = os.clock()
+		while t.Length == 0 and os.clock() - s < 6 do task.wait(0.1) end
+		loaded[name] = t.Length > 0
+		t.Looped = LOOPED[name] or false
+		if current == name and loaded[name] and not t.IsPlaying then
+			t:Play(0.15)
+		end
+		updateLoadedLabel()
+	end)
 end
 
 local function setupCharacter(c)
+	if not c then return end
+	stopAll()
+	tracks, loaded = {}, {}
 	char = c
-	hum = c:WaitForChild("Humanoid")
-	root = c:WaitForChild("HumanoidRootPart")
-	animator = hum:WaitForChild("Animator")
+	hum = c:WaitForChild("Humanoid", 10)
+	root = c:WaitForChild("HumanoidRootPart", 10)
+	if not hum or not root then return end
+	animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 5)
+	if not animator then return end
+
 	flying = false
 	landing = false
-	current = nil
-	tracks, loaded = {}, {}
+	upHeld, downHeld = false, false
 	rayParams.FilterDescendantsInstances = { char }
 
 	if wormOn then
-		wormPrevWalk = 16
 		hum.WalkSpeed = wormWalkSpeed
 	elseif speedOn then
-		origWalk = 16
 		hum.WalkSpeed = runSpeed
 	end
 
@@ -340,27 +302,20 @@ local function setupCharacter(c)
 
 	local myAnimator = animator
 
-	-- pack Flash Speedster
 	task.spawn(function()
 		ensurePack()
-		if animator ~= myAnimator then return end
-		for name, id in pairs(packIds or {}) do
-			loadTrack(name, id)
-		end
+		if animator ~= myAnimator or not packIds then return end
+		for n, id in pairs(packIds) do loadTrack(n, id) end
 		updateLoadedLabel()
 	end)
 
-	-- pack Wiggly Worm (modo gusanin)
 	task.spawn(function()
 		ensureWormPack()
-		if animator ~= myAnimator then return end
-		for name, id in pairs(wormIds or {}) do
-			loadTrack(name, id)
-		end
+		if animator ~= myAnimator or not wormIds then return end
+		for n, id in pairs(wormIds) do loadTrack(n, id) end
 		updateLoadedLabel()
 	end)
 
-	-- pack Bird Cute Kawaii (tecla W en fly)
 	task.spawn(function()
 		ensureBirdAnim()
 		if animator ~= myAnimator or not birdAnimId then return end
@@ -369,7 +324,7 @@ local function setupCharacter(c)
 	end)
 end
 
--- ========= GUI PRINCIPAL =========
+-- ========= GUI =========
 local gui = Instance.new("ScreenGui")
 gui.Name = "AnimacionesUnicasGUI"
 gui.ResetOnSpawn = false
@@ -379,14 +334,15 @@ parentGui(gui)
 local GREEN = Color3.fromRGB(40, 190, 90)
 local DARK = Color3.fromRGB(18, 40, 26)
 local BTN = Color3.fromRGB(30, 140, 70)
-local FULL_H = 468
+local FULL_H = 500
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 260, 0, FULL_H)
-main.Position = UDim2.new(0.5, -130, 0.3, 0)
+main.Position = UDim2.new(0.5, -130, 0.5, -250)
 main.BackgroundColor3 = DARK
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
+main.Active = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
@@ -397,6 +353,7 @@ local title = Instance.new("Frame")
 title.Size = UDim2.new(1, 0, 0, 30)
 title.BackgroundColor3 = GREEN
 title.BorderSizePixel = 0
+title.Active = true
 title.Parent = main
 
 local titleLbl = Instance.new("TextLabel")
@@ -462,13 +419,13 @@ flyBtn.BorderSizePixel = 0
 flyBtn.Parent = content
 Instance.new("UICorner", flyBtn).CornerRadius = UDim.new(0, 8)
 
--- ===== barra genérica =====
 local function makeSlider(y, minV, maxV, init, onChange)
 	local bar = Instance.new("Frame")
 	bar.Size = UDim2.new(1, -30, 0, 10)
 	bar.Position = UDim2.new(0, 15, 0, y)
 	bar.BackgroundColor3 = Color3.fromRGB(45, 70, 55)
 	bar.BorderSizePixel = 0
+	bar.Active = true
 	bar.Parent = content
 	Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
@@ -496,7 +453,10 @@ local function makeSlider(y, minV, maxV, init, onChange)
 
 	local sliding = false
 	local function update(i)
-		setRel((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X)
+		local w = bar.AbsoluteSize.X
+		if w > 0 then
+			setRel((i.Position.X - bar.AbsolutePosition.X) / w)
+		end
 	end
 	connect(bar.InputBegan, function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -516,14 +476,12 @@ local function makeSlider(y, minV, maxV, init, onChange)
 	end)
 end
 
--- ===== velocidad de vuelo =====
 local speedLbl = makeLabel("Velocidad: " .. flySpeed, 74, 18, 13)
 makeSlider(100, 10, 300, flySpeed, function(v)
 	flySpeed = v
 	speedLbl.Text = "Velocidad: " .. v
 end)
 
--- ===== subir / bajar =====
 local upBtn = Instance.new("TextButton")
 upBtn.Size = UDim2.new(0.5, -15, 0, 32)
 upBtn.Position = UDim2.new(0, 10, 0, 130)
@@ -545,7 +503,6 @@ local hint = makeLabel("Cargando animaciones...", 168, 72, 11, Color3.fromRGB(15
 hint.TextWrapped = true
 hint.TextYAlignment = Enum.TextYAlignment.Top
 
--- ===== SÚPER VELOCIDAD =====
 local speedBtn = Instance.new("TextButton")
 speedBtn.Size = UDim2.new(1, -20, 0, 32)
 speedBtn.Position = UDim2.new(0, 10, 0, 246)
@@ -567,7 +524,6 @@ end)
 
 local packLbl = makeLabel("Packs: cargando...", 332, 18, 11, Color3.fromRGB(150, 210, 170))
 
--- ===== FANTASMA VISIBLE (noclip) =====
 local ghostBtn = Instance.new("TextButton")
 ghostBtn.Size = UDim2.new(1, -20, 0, 32)
 ghostBtn.Position = UDim2.new(0, 10, 0, 358)
@@ -580,7 +536,6 @@ ghostBtn.BorderSizePixel = 0
 ghostBtn.Parent = content
 Instance.new("UICorner", ghostBtn).CornerRadius = UDim.new(0, 8)
 
--- ===== TOUCH FLING =====
 local flingBtn = Instance.new("TextButton")
 flingBtn.Size = UDim2.new(1, -20, 0, 32)
 flingBtn.Position = UDim2.new(0, 10, 0, 398)
@@ -593,7 +548,6 @@ flingBtn.BorderSizePixel = 0
 flingBtn.Parent = content
 Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0, 8)
 
--- ===== BLACK HOLE =====
 local blackHoleBtn = Instance.new("TextButton")
 blackHoleBtn.Size = UDim2.new(1, -20, 0, 32)
 blackHoleBtn.Position = UDim2.new(0, 10, 0, 438)
@@ -606,7 +560,7 @@ blackHoleBtn.BorderSizePixel = 0
 blackHoleBtn.Parent = content
 Instance.new("UICorner", blackHoleBtn).CornerRadius = UDim.new(0, 8)
 
--- ========= GUI APARTE: MODO GUSANIN =========
+-- ========= GUI MODO GUSANIN =========
 local wormGui = Instance.new("ScreenGui")
 wormGui.Name = "ModoGusaninGUI"
 wormGui.ResetOnSpawn = false
@@ -615,9 +569,10 @@ parentGui(wormGui)
 
 local wormFrame = Instance.new("Frame")
 wormFrame.Size = UDim2.new(0, 180, 0, 44)
-wormFrame.Position = UDim2.new(0.5, 145, 0.3, 0)
+wormFrame.Position = UDim2.new(0.5, 145, 0.5, -250)
 wormFrame.BackgroundColor3 = DARK
 wormFrame.BorderSizePixel = 0
+wormFrame.Active = true
 wormFrame.Parent = wormGui
 Instance.new("UICorner", wormFrame).CornerRadius = UDim.new(0, 10)
 local wormStroke = Instance.new("UIStroke", wormFrame)
@@ -636,10 +591,10 @@ wormBtn.BorderSizePixel = 0
 wormBtn.Parent = wormFrame
 Instance.new("UICorner", wormBtn).CornerRadius = UDim.new(0, 8)
 
--- arrastrar botón aparte de Modo Gusanin
+-- arrastrar (sobre el botón, que sí recibe input)
 do
 	local dragging, dragStart, startPos
-	connect(wormFrame.InputBegan, function(i)
+	connect(wormBtn.InputBegan, function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = i.Position
@@ -669,7 +624,7 @@ updateLoadedLabel = function()
 		" | Gusanin: " .. m("WRun", "C") .. " " .. m("WIdle", "Q") .. " " .. m("WJump", "S")
 end
 
--- ========= ARRASTRAR MENÚ PRINCIPAL =========
+-- arrastrar menú principal
 do
 	local dragging, dragStart, startPos
 	connect(title.InputBegan, function(i)
@@ -692,7 +647,7 @@ do
 	end)
 end
 
--- ========= SUBIR / BAJAR (botones) =========
+-- ========= SUBIR / BAJAR =========
 local function holdButton(btn, setter)
 	connect(btn.InputBegan, function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then setter(true) end
@@ -718,7 +673,8 @@ local function stopFly()
 end
 
 local function startFly()
-	if not (hum and root) or landing then return end
+	cam = workspace.CurrentCamera
+	if not (hum and root and cam) or landing then return end
 	flying = true
 	flyStart = os.clock()
 	hum.PlatformStand = true
@@ -749,12 +705,12 @@ connect(flyBtn.MouseButton1Click, function()
 	if flying then stopFly() else startFly() end
 end)
 
--- ========= SÚPER VELOCIDAD (toggle) =========
+-- ========= SÚPER VELOCIDAD =========
 local function setSpeedMode(on)
 	speedOn = on
 	if on then
 		if hum then
-			if hum.WalkSpeed > 0 then origWalk = hum.WalkSpeed end
+			if hum.WalkSpeed > 0 and hum.WalkSpeed ~= runSpeed then origWalk = hum.WalkSpeed end
 			if not wormOn then hum.WalkSpeed = runSpeed end
 		end
 		speedBtn.Text = "SÚPER VELOCIDAD: ON"
@@ -770,7 +726,7 @@ connect(speedBtn.MouseButton1Click, function()
 	setSpeedMode(not speedOn)
 end)
 
--- ========= MODO GUSANIN (botón aparte + lento al moverse) =========
+-- ========= MODO GUSANIN =========
 local function setWormMode(on)
 	wormOn = on
 	if wormOn then
@@ -782,7 +738,7 @@ local function setWormMode(on)
 		end
 		wormBtn.Text = "MODO GUSANIN: ON"
 		wormBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
-		current = nil -- fuerza reproducir de inmediato la animación del gusanin
+		current = nil
 	else
 		if hum then
 			hum.WalkSpeed = speedOn and runSpeed or wormPrevWalk
@@ -797,7 +753,7 @@ connect(wormBtn.MouseButton1Click, function()
 	setWormMode(not wormOn)
 end)
 
--- ========= FANTASMA VISIBLE (noclip) =========
+-- ========= NOCLIP =========
 local function restoreCollisions()
 	for part in pairs(noclipSaved) do
 		if part and part.Parent then part.CanCollide = true end
@@ -822,7 +778,7 @@ connect(ghostBtn.MouseButton1Click, function()
 end)
 
 connect(RunService.Stepped, function()
-	if closed or not noclipOn or not char then return end
+	if closed or not noclipOn or not char or not char.Parent then return end
 	for _, p in ipairs(char:GetDescendants()) do
 		if p:IsA("BasePart") and p.CanCollide then
 			noclipSaved[p] = true
@@ -859,10 +815,12 @@ task.spawn(function()
 		RunService.Heartbeat:Wait()
 		if closed then break end
 		if hiddenfling then
+			local t0 = os.clock()
 			while hiddenfling and not closed and not (c and c.Parent and hrp and hrp.Parent) do
 				RunService.Heartbeat:Wait()
 				c = lp.Character
 				hrp = c and c:FindFirstChild("HumanoidRootPart")
+				if os.clock() - t0 > 5 then break end
 			end
 
 			if hiddenfling and not closed and c and c.Parent and hrp and hrp.Parent then
@@ -904,7 +862,8 @@ connect(RunService.Heartbeat, function()
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		if obj:IsA("BasePart") and not obj.Anchored then
 			local inChar = char and (obj == char or obj:IsDescendantOf(char))
-			local hasHum = obj.Parent and (obj.Parent:FindFirstChildOfClass("Humanoid") or (obj.Parent.Parent and obj.Parent.Parent:FindFirstChildOfClass("Humanoid")))
+			local par = obj.Parent
+			local hasHum = par and (par:FindFirstChildOfClass("Humanoid") or (par.Parent and par.Parent:FindFirstChildOfClass("Humanoid")))
 			if not inChar and not hasHum then
 				local delta = center - obj.Position
 				local dist = delta.Magnitude
@@ -934,14 +893,18 @@ connect(closeBtn.MouseButton1Click, function()
 	if noclipOn then setNoclip(false) end
 	stopFly()
 	stopAll()
-	for _, c in ipairs(conns) do c:Disconnect() end
+	if hum then hum.WalkSpeed = 16 end
+	for _, c in ipairs(conns) do
+		pcall(function() c:Disconnect() end)
+	end
 	wormGui:Destroy()
 	gui:Destroy()
+	if getgenv then getgenv().AnimUnicasLoaded = false end
 end)
 
 -- ========= LOOP PRINCIPAL =========
 connect(RunService.RenderStepped, function()
-	if closed or not (hum and root and hum.Parent) then return end
+	if closed or not (hum and root and hum.Parent and root.Parent) then return end
 
 	if wormOn and hum.WalkSpeed ~= wormWalkSpeed then
 		hum.WalkSpeed = wormWalkSpeed
@@ -963,7 +926,7 @@ connect(RunService.RenderStepped, function()
 	if flying and bv and bg then
 		cam = workspace.CurrentCamera
 		local dir = Vector3.zero
-		if moving then
+		if moving and cam then
 			local look = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 			local right = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
 			if look.Magnitude > 0 and right.Magnitude > 0 then
@@ -972,8 +935,12 @@ connect(RunService.RenderStepped, function()
 				dir = cam.CFrame.LookVector * f + cam.CFrame.RightVector * r
 			end
 		end
-		if upHeld or UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.yAxis end
-		if downHeld or UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.yAxis end
+		if upHeld or UIS:IsKeyDown(Enum.KeyCode.Space) then
+			dir = dir + Vector3.yAxis
+		end
+		if downHeld or UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+			dir = dir - Vector3.yAxis
+		end
 		bv.Velocity = dir * flySpeed
 		bg.CFrame = cam.CFrame
 		moving = dir.Magnitude > 0.1
@@ -1043,7 +1010,7 @@ connect(lp.CharacterAdded, function(c)
 	stopFly()
 	noclipSaved = {}
 	task.wait(0.5)
-	setupCharacter(c)
+	if not closed then setupCharacter(c) end
 end)
 
-setupCharacter(lp.Character or lp.CharacterAdded:Wait())
+pcall(setupCharacter, lp.Character or lp.CharacterAdded:Wait())
