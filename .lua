@@ -1,4 +1,4 @@
---// ANIMACIONES ÚNICAS GUI (v6.6 - GHOST PACK EN FANTASMA VISIBLE)
+--// ANIMACIONES ÚNICAS GUI (v6.7 - REPRODUCCIÓN INMEDIATA)
 --// LocalScript en StarterPlayer > StarterPlayerScripts, o ejecutar con executor
 
 if getgenv and getgenv().AnimUnicasLoaded then
@@ -198,11 +198,11 @@ local function mergePacks(dest, src)
 end
 
 local function ensurePack()
-	if packIds then return end
+	if packIds then return packIds end
 	if packBusy then
 		local t0 = os.clock()
 		while packBusy and os.clock() - t0 < 15 do task.wait(0.1) end
-		if packIds then return end
+		return packIds
 	end
 	packBusy = true
 	local merged = {}
@@ -212,60 +212,64 @@ local function ensurePack()
 	if ok2 then mergePacks(merged, res2) end
 	packIds = merged
 	packBusy = false
+	return packIds
 end
 
 local function ensureWormPack()
-	if wormIds then return end
+	if wormIds then return wormIds end
 	if wormBusy then
 		local t0 = os.clock()
 		while wormBusy and os.clock() - t0 < 15 do task.wait(0.1) end
-		if wormIds then return end
+		return wormIds
 	end
 	wormBusy = true
 	local ok, res = pcall(loadBundlePack, WORM_BUNDLE, "W", MANUAL_PACKS.Worm)
 	wormIds = (ok and type(res) == "table") and res or {}
 	wormBusy = false
+	return wormIds
 end
 
 local function ensureFighterPack()
-	if fighterIds then return end
+	if fighterIds then return fighterIds end
 	if fighterBusy then
 		local t0 = os.clock()
 		while fighterBusy and os.clock() - t0 < 15 do task.wait(0.1) end
-		if fighterIds then return end
+		return fighterIds
 	end
 	fighterBusy = true
 	local ok, res = pcall(loadBundlePack, FIGHTER_BUNDLE, "F", MANUAL_PACKS.Fighter)
 	fighterIds = (ok and type(res) == "table") and res or {}
 	fighterBusy = false
+	return fighterIds
 end
 
 local function ensureGhostPack()
-	if ghostIds then return end
+	if ghostIds then return ghostIds end
 	if ghostBusy then
 		local t0 = os.clock()
 		while ghostBusy and os.clock() - t0 < 15 do task.wait(0.1) end
-		if ghostIds then return end
+		return ghostIds
 	end
 	ghostBusy = true
 	local ok, res = pcall(loadBundlePack, GHOST_BUNDLE, "G", MANUAL_PACKS.Ghost)
 	ghostIds = (ok and type(res) == "table") and res or {}
 	ghostBusy = false
+	return ghostIds
 end
 
 local function ensureBirdAnim()
-	if birdAnimId then return end
+	if birdAnimId then return birdAnimId end
 	if birdBusy then
 		local t0 = os.clock()
 		while birdBusy and os.clock() - t0 < 15 do task.wait(0.1) end
-		return
+		return birdAnimId
 	end
 	birdBusy = true
 
 	if MANUAL_PACKS.Bird.FlyBack and MANUAL_PACKS.Bird.FlyBack ~= "" then
 		birdAnimId = resolveId(MANUAL_PACKS.Bird.FlyBack)
 		birdBusy = false
-		return
+		return birdAnimId
 	end
 
 	local ok, details = pcall(function()
@@ -276,26 +280,17 @@ local function ensureBirdAnim()
 	end
 
 	birdBusy = false
+	return birdAnimId
 end
 
 -- ========= ANIMACIONES =========
 local function stopAll()
 	for _, t in pairs(tracks) do
-		if t.IsPlaying then t:Stop(0.15) end
+		pcall(function()
+			if t.IsPlaying then t:Stop(0.15) end
+		end)
 	end
 	current = nil
-end
-
-local function play(name)
-	if not name then return end
-	local t = tracks[name]
-	if current ~= name then
-		if current and tracks[current] then tracks[current]:Stop(0.15) end
-		current = name
-		if t and loaded[name] then t:Play(0.15) end
-	elseif t and loaded[name] and t.Looped and not t.IsPlaying then
-		t:Play(0.15)
-	end
 end
 
 local LOOPED = {
@@ -306,24 +301,58 @@ local LOOPED = {
 	GRun = true, GIdle = true, GFall = true,
 }
 
+local function play(name)
+	if not name then return end
+	local t = tracks[name]
+	if current ~= name then
+		if current and tracks[current] then
+			pcall(function() tracks[current]:Stop(0.15) end)
+		end
+		current = name
+		if t and loaded[name] then
+			pcall(function() t:Play(0.15) end)
+		end
+	elseif t and loaded[name] and t.Looped and not t.IsPlaying then
+		pcall(function() t:Play(0.15) end)
+	end
+end
+
+-- Se reproduce en el acto: ya no espera a Length
 local function loadTrack(name, animId)
 	if not animId or animId == "" or not animator then return end
+	if tracks[name] then return end
+
 	local a = Instance.new("Animation")
 	a.AnimationId = animId
 	local ok, t = pcall(function() return animator:LoadAnimation(a) end)
 	if not (ok and t) then return end
+
 	t.Priority = Enum.AnimationPriority.Action4
+	t.Looped = LOOPED[name] or false
 	tracks[name] = t
+	loaded[name] = true
+
+	if current == name then
+		pcall(function() t:Play(0.15) end)
+	end
+	updateLoadedLabel()
+
 	task.spawn(function()
 		local s = os.clock()
 		while t.Length == 0 and os.clock() - s < 6 do task.wait(0.1) end
-		loaded[name] = t.Length > 0
-		t.Looped = LOOPED[name] or false
-		if current == name and loaded[name] and not t.IsPlaying then
-			t:Play(0.15)
-		end
 		updateLoadedLabel()
 	end)
+end
+
+local function loadSet(ids)
+	if type(ids) ~= "table" then return end
+	for n, id in pairs(ids) do
+		loadTrack(n, id)
+	end
+end
+
+local function isMoving()
+	return hum and hum.MoveDirection.Magnitude > 0.1
 end
 
 -- ========= ANIMACIÓN POR DEFECTO (compartido) =========
@@ -390,37 +419,33 @@ local function setupCharacter(c)
 	local myAnimator = animator
 
 	task.spawn(function()
-		ensurePack()
-		if animator ~= myAnimator or not packIds then return end
-		for n, id in pairs(packIds) do loadTrack(n, id) end
+		loadSet(ensurePack())
+		if animator ~= myAnimator then return end
 		updateLoadedLabel()
 	end)
 
 	task.spawn(function()
-		ensureWormPack()
-		if animator ~= myAnimator or not wormIds then return end
-		for n, id in pairs(wormIds) do loadTrack(n, id) end
+		loadSet(ensureWormPack())
+		if animator ~= myAnimator then return end
 		updateLoadedLabel()
 	end)
 
 	task.spawn(function()
-		ensureFighterPack()
-		if animator ~= myAnimator or not fighterIds then return end
-		for n, id in pairs(fighterIds) do loadTrack(n, id) end
+		loadSet(ensureFighterPack())
+		if animator ~= myAnimator then return end
 		updateLoadedLabel()
 	end)
 
 	task.spawn(function()
-		ensureGhostPack()
-		if animator ~= myAnimator or not ghostIds then return end
-		for n, id in pairs(ghostIds) do loadTrack(n, id) end
+		loadSet(ensureGhostPack())
+		if animator ~= myAnimator then return end
 		updateLoadedLabel()
 	end)
 
 	task.spawn(function()
-		ensureBirdAnim()
-		if animator ~= myAnimator or not birdAnimId then return end
-		loadTrack("FlyBack", birdAnimId)
+		local id = ensureBirdAnim()
+		if animator ~= myAnimator or not id then return end
+		loadTrack("FlyBack", id)
 		updateLoadedLabel()
 	end)
 end
@@ -974,7 +999,7 @@ holdButton(downBtn, function(v) downHeld = v end)
 local function stopFly()
 	flying = false
 	if tracks.FlyBack and tracks.FlyBack.IsPlaying then
-		tracks.FlyBack:Stop(0.15)
+		pcall(function() tracks.FlyBack:Stop(0.15) end)
 	end
 	if bv then bv:Destroy() bv = nil end
 	if bg then bg:Destroy() bg = nil end
@@ -1000,6 +1025,7 @@ local function startFly()
 	bg.Parent = root
 	flyBtn.Text = "FLY: ON"
 	flyBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+	play("FlyIdle")
 end
 
 local function doLand()
@@ -1007,7 +1033,7 @@ local function doLand()
 	stopFly()
 	landing = true
 	local t = tracks.Land
-	local len = (t and loaded.Land and t.Length > 0) and t.Length or 0.1
+	local len = (t and t.Length > 0) and t.Length or 0.35
 	landEnd = os.clock() + len
 	play("Land")
 end
@@ -1019,20 +1045,21 @@ end)
 -- ========= SÚPER VELOCIDAD =========
 local function setSpeedMode(on)
 	speedOn = on
+	current = nil
 	if on then
-		ensurePack()
 		if hum then
 			if hum.WalkSpeed > 0 and hum.WalkSpeed ~= runSpeed then origWalk = hum.WalkSpeed end
 			if not wormOn then hum.WalkSpeed = runSpeed end
 		end
 		speedBtn.Text = "SÚPER VELOCIDAD: ON"
 		speedBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+		loadSet(ensurePack())
+		play(isMoving() and "SRun" or "SIdle")
 	else
 		if hum and not wormOn then hum.WalkSpeed = origWalk end
 		speedBtn.Text = "SÚPER VELOCIDAD: OFF"
 		speedBtn.BackgroundColor3 = BTN
 	end
-	current = nil
 end
 
 connect(speedBtn.MouseButton1Click, function()
@@ -1042,6 +1069,7 @@ end)
 -- ========= MODO GUSANIN =========
 local function setWormMode(on)
 	wormOn = on
+	current = nil
 	if wormOn then
 		if hum then
 			if hum.WalkSpeed > 0 and hum.WalkSpeed ~= wormWalkSpeed then
@@ -1052,6 +1080,8 @@ local function setWormMode(on)
 		applyDefaultAnim()
 		wormBtn.Text = "MODO GUSANIN: ON"
 		wormBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+		loadSet(ensureWormPack())
+		play(isMoving() and "WRun" or "WIdle")
 	else
 		if hum then
 			hum.WalkSpeed = speedOn and runSpeed or wormPrevWalk
@@ -1060,7 +1090,6 @@ local function setWormMode(on)
 		wormBtn.Text = "MODO GUSANIN: OFF"
 		wormBtn.BackgroundColor3 = BTN
 	end
-	current = nil
 end
 
 connect(wormBtn.MouseButton1Click, function()
@@ -1070,19 +1099,20 @@ end)
 -- ========= MODO FIGHTER =========
 local function setFighterMode(on)
 	fighterOn = on
+	current = nil
 	if fighterOn then
-		ensureFighterPack()
 		applyDefaultAnim()
 		fighterBtn.Text = "[X] MODO FIGHTER"
 		fighterBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
 		fighterStroke.Color = Color3.fromRGB(150, 255, 180)
+		loadSet(ensureFighterPack())
+		play(isMoving() and "FRun" or "FIdle")
 	else
 		applyDefaultAnim()
 		fighterBtn.Text = "[ ] MODO FIGHTER"
 		fighterBtn.BackgroundColor3 = Color3.fromRGB(40, 55, 45)
 		fighterStroke.Color = Color3.fromRGB(120, 140, 125)
 	end
-	current = nil
 end
 
 connect(fighterBtn.MouseButton1Click, function()
@@ -1100,18 +1130,19 @@ end
 local function setNoclip(on)
 	noclipOn = on
 	ghostOn = on
+	current = nil
 	if on then
-		ensureGhostPack()
 		applyDefaultAnim()
 		ghostBtn.Text = "FANTASMA VISIBLE: ON"
 		ghostBtn.BackgroundColor3 = Color3.fromRGB(120, 140, 210)
+		loadSet(ensureGhostPack())
+		play(isMoving() and "GRun" or "GIdle")
 	else
 		applyDefaultAnim()
 		ghostBtn.Text = "FANTASMA VISIBLE: OFF"
 		ghostBtn.BackgroundColor3 = BTN
 		restoreCollisions()
 	end
-	current = nil
 end
 
 connect(ghostBtn.MouseButton1Click, function()
@@ -1818,7 +1849,7 @@ connect(RunService.RenderStepped, function()
 
 	local state = hum:GetState()
 	local airborne = (state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping)
-	local function pick(a, b) return loaded[a] and a or b end
+	local function pick(a, b) return (loaded[a] and a) or b end
 	local desired
 	if flying then
 		local goingUp = upHeld or UIS:IsKeyDown(Enum.KeyCode.Space)
