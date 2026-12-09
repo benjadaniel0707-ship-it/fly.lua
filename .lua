@@ -1,4 +1,4 @@
---// ANIMACIONES ÚNICAS GUI (v6.4 - GUSANIN FIX + TP + LOOPGOTO)
+--// ANIMACIONES ÚNICAS GUI (v6.6 - GHOST PACK EN FANTASMA VISIBLE)
 --// LocalScript en StarterPlayer > StarterPlayerScripts, o ejecutar con executor
 
 if getgenv and getgenv().AnimUnicasLoaded then
@@ -28,14 +28,19 @@ local RAW = {
 	FlyDown  = "75576999498235",
 }
 
-local FLASH_BUNDLE = 278807815842060
-local BIRD_BUNDLE  = 165039665882098
-local WORM_BUNDLE  = 64947377497157
+local FLASH_BUNDLE     = 266561373986256
+local FLASH_BUNDLE_ALT = 278807815842060
+local BIRD_BUNDLE      = 165039665882098
+local WORM_BUNDLE      = 64947377497157
+local FIGHTER_BUNDLE   = 128509543354949
+local GHOST_BUNDLE     = 126719361076026
 
 local MANUAL_PACKS = {
-	Flash = {},
-	Worm  = {},
-	Bird  = {},
+	Flash   = {},
+	Worm    = {},
+	Bird    = {},
+	Fighter = {},
+	Ghost   = {},
 }
 
 -- ========= VARIABLES =========
@@ -63,7 +68,17 @@ local wormWalkSpeed = 7
 local wormPrevWalk = 16
 local wormIds = nil
 local wormBusy = false
-local wormAnimate = nil
+
+local fighterOn = false
+local fighterIds = nil
+local fighterBusy = false
+
+local ghostOn = false
+local ghostIds = nil
+local ghostBusy = false
+
+local defaultAnimDisabled = false
+local animAnimateScript = nil
 
 local birdAnimId = nil
 local birdBusy = false
@@ -175,6 +190,13 @@ local function loadBundlePack(bundleId, prefix, manualMap)
 	return ids
 end
 
+local function mergePacks(dest, src)
+	if type(src) ~= "table" then return end
+	for k, v in pairs(src) do
+		if not dest[k] then dest[k] = v end
+	end
+end
+
 local function ensurePack()
 	if packIds then return end
 	if packBusy then
@@ -183,8 +205,12 @@ local function ensurePack()
 		if packIds then return end
 	end
 	packBusy = true
-	local ok, res = pcall(loadBundlePack, FLASH_BUNDLE, "S", MANUAL_PACKS.Flash)
-	packIds = (ok and type(res) == "table") and res or {}
+	local merged = {}
+	local ok1, res1 = pcall(loadBundlePack, FLASH_BUNDLE, "S", MANUAL_PACKS.Flash)
+	if ok1 then mergePacks(merged, res1) end
+	local ok2, res2 = pcall(loadBundlePack, FLASH_BUNDLE_ALT, "S", {})
+	if ok2 then mergePacks(merged, res2) end
+	packIds = merged
 	packBusy = false
 end
 
@@ -199,6 +225,32 @@ local function ensureWormPack()
 	local ok, res = pcall(loadBundlePack, WORM_BUNDLE, "W", MANUAL_PACKS.Worm)
 	wormIds = (ok and type(res) == "table") and res or {}
 	wormBusy = false
+end
+
+local function ensureFighterPack()
+	if fighterIds then return end
+	if fighterBusy then
+		local t0 = os.clock()
+		while fighterBusy and os.clock() - t0 < 15 do task.wait(0.1) end
+		if fighterIds then return end
+	end
+	fighterBusy = true
+	local ok, res = pcall(loadBundlePack, FIGHTER_BUNDLE, "F", MANUAL_PACKS.Fighter)
+	fighterIds = (ok and type(res) == "table") and res or {}
+	fighterBusy = false
+end
+
+local function ensureGhostPack()
+	if ghostIds then return end
+	if ghostBusy then
+		local t0 = os.clock()
+		while ghostBusy and os.clock() - t0 < 15 do task.wait(0.1) end
+		if ghostIds then return end
+	end
+	ghostBusy = true
+	local ok, res = pcall(loadBundlePack, GHOST_BUNDLE, "G", MANUAL_PACKS.Ghost)
+	ghostIds = (ok and type(res) == "table") and res or {}
+	ghostBusy = false
 end
 
 local function ensureBirdAnim()
@@ -250,6 +302,8 @@ local LOOPED = {
 	Run = true, Idle = true, FlyIdle = true, FlyMove = true, FlyUp = true, FlyDown = true, FlyBack = true,
 	SRun = true, SIdle = true, SFall = true,
 	WRun = true, WIdle = true, WFall = true,
+	FRun = true, FIdle = true, FFall = true,
+	GRun = true, GIdle = true, GFall = true,
 }
 
 local function loadTrack(name, animId)
@@ -272,7 +326,7 @@ local function loadTrack(name, animId)
 	end)
 end
 
--- ========= ANIMACIÓN POR DEFECTO =========
+-- ========= ANIMACIÓN POR DEFECTO (compartido) =========
 local function killAllTracks()
 	if not animator then return end
 	for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
@@ -281,23 +335,24 @@ local function killAllTracks()
 	current = nil
 end
 
-local function disableDefaultAnim()
-	if char then
-		local a = char:FindFirstChild("Animate")
+local function applyDefaultAnim()
+	local shouldDisable = wormOn or fighterOn or ghostOn
+	if shouldDisable and not defaultAnimDisabled then
+		defaultAnimDisabled = true
+		local a = char and char:FindFirstChild("Animate")
 		if a and a:IsA("BaseScript") then
-			wormAnimate = a
+			animAnimateScript = a
 			a.Disabled = true
 		end
+		killAllTracks()
+	elseif (not shouldDisable) and defaultAnimDisabled then
+		defaultAnimDisabled = false
+		if animAnimateScript and animAnimateScript.Parent then
+			animAnimateScript.Disabled = false
+		end
+		animAnimateScript = nil
+		killAllTracks()
 	end
-	killAllTracks()
-end
-
-local function restoreDefaultAnim()
-	if wormAnimate and wormAnimate.Parent then
-		wormAnimate.Disabled = false
-	end
-	wormAnimate = nil
-	killAllTracks()
 end
 
 local function setupCharacter(c)
@@ -314,14 +369,17 @@ local function setupCharacter(c)
 	flying = false
 	landing = false
 	upHeld, downHeld = false, false
-	wormAnimate = nil
+	animAnimateScript = nil
+	defaultAnimDisabled = false
 	rayParams.FilterDescendantsInstances = { char }
 
 	if wormOn then
 		hum.WalkSpeed = wormWalkSpeed
-		disableDefaultAnim()
 	elseif speedOn then
 		hum.WalkSpeed = runSpeed
+	end
+	if wormOn or fighterOn or ghostOn then
+		applyDefaultAnim()
 	end
 
 	for name, id in pairs(RAW) do
@@ -342,6 +400,20 @@ local function setupCharacter(c)
 		ensureWormPack()
 		if animator ~= myAnimator or not wormIds then return end
 		for n, id in pairs(wormIds) do loadTrack(n, id) end
+		updateLoadedLabel()
+	end)
+
+	task.spawn(function()
+		ensureFighterPack()
+		if animator ~= myAnimator or not fighterIds then return end
+		for n, id in pairs(fighterIds) do loadTrack(n, id) end
+		updateLoadedLabel()
+	end)
+
+	task.spawn(function()
+		ensureGhostPack()
+		if animator ~= myAnimator or not ghostIds then return end
+		for n, id in pairs(ghostIds) do loadTrack(n, id) end
 		updateLoadedLabel()
 	end)
 
@@ -423,7 +495,7 @@ content.BorderSizePixel = 0
 content.ScrollBarThickness = 5
 content.ScrollBarImageColor3 = GREEN
 content.ScrollingDirection = Enum.ScrollingDirection.Y
-content.CanvasSize = UDim2.new(0, 0, 0, 850)
+content.CanvasSize = UDim2.new(0, 0, 0, 890)
 content.Parent = main
 
 local function makeLabel(text, y, h, size, color)
@@ -610,12 +682,27 @@ local ringStroke = Instance.new("UIStroke", ringBtn)
 ringStroke.Color = Color3.fromRGB(255, 120, 120)
 ringStroke.Thickness = 1
 
+local fighterBtn = Instance.new("TextButton")
+fighterBtn.Size = UDim2.new(1, -20, 0, 32)
+fighterBtn.Position = UDim2.new(0, 10, 0, 518)
+fighterBtn.BackgroundColor3 = Color3.fromRGB(40, 55, 45)
+fighterBtn.Text = "[ ] MODO FIGHTER"
+fighterBtn.TextColor3 = Color3.new(1, 1, 1)
+fighterBtn.Font = Enum.Font.GothamBold
+fighterBtn.TextSize = 14
+fighterBtn.BorderSizePixel = 0
+fighterBtn.Parent = content
+Instance.new("UICorner", fighterBtn).CornerRadius = UDim.new(0, 8)
+local fighterStroke = Instance.new("UIStroke", fighterBtn)
+fighterStroke.Color = Color3.fromRGB(120, 140, 125)
+fighterStroke.Thickness = 1
+
 -- ===== JUGADORES: TP + PEGARSE =====
-local playersLbl = makeLabel("JUGADORES", 526, 16, 11, Color3.fromRGB(150, 210, 170))
+local playersLbl = makeLabel("JUGADORES", 560, 16, 11, Color3.fromRGB(150, 210, 170))
 
 local playerList = Instance.new("ScrollingFrame")
 playerList.Size = UDim2.new(1, -20, 0, 200)
-playerList.Position = UDim2.new(0, 10, 0, 544)
+playerList.Position = UDim2.new(0, 10, 0, 578)
 playerList.BackgroundColor3 = Color3.fromRGB(12, 30, 19)
 playerList.BorderSizePixel = 0
 playerList.ScrollBarThickness = 5
@@ -636,7 +723,7 @@ listPad.PaddingRight = UDim.new(0, 4)
 
 local stickBtn = Instance.new("TextButton")
 stickBtn.Size = UDim2.new(1, -20, 0, 32)
-stickBtn.Position = UDim2.new(0, 10, 0, 752)
+stickBtn.Position = UDim2.new(0, 10, 0, 786)
 stickBtn.BackgroundColor3 = BTN
 stickBtn.Text = "PEGARSE AL JUGADOR: OFF"
 stickBtn.TextColor3 = Color3.new(1, 1, 1)
@@ -646,7 +733,7 @@ stickBtn.BorderSizePixel = 0
 stickBtn.Parent = content
 Instance.new("UICorner", stickBtn).CornerRadius = UDim.new(0, 8)
 
-local playersHint = makeLabel("TP = viajar | PEGAR = quedarse pegado", 790, 20, 11, Color3.fromRGB(150, 210, 170))
+local playersHint = makeLabel("TP = viajar | PEGAR = quedarse pegado", 824, 20, 11, Color3.fromRGB(150, 210, 170))
 
 local stickTarget = nil
 local stickOn = false
@@ -843,9 +930,11 @@ updateLoadedLabel = function()
 	hint.Text = m("Run", "Correr") .. "  " .. m("Idle", "Quieto") .. "  " .. m("Jump", "Salto") ..
 		"\n" .. m("FlyIdle", "Vuelo quieto") .. "  " .. m("FlyMove", "Vuelo") .. "  " .. m("Land", "Aterrizaje") ..
 		"\n" .. m("FlyUp", "Subir") .. "  " .. m("FlyDown", "Bajar") .. "  " .. m("FlyBack", "Pájaro (W)") ..
-		"\nGusanín desactiva las animaciones por defecto"
+		"\nGusanín / Fighter / Fantasma desactivan las de por defecto"
 	packLbl.Text = "Flash: " .. m("SRun", "C") .. " " .. m("SIdle", "Q") .. " " .. m("SJump", "S") ..
-		" | Gusanin: " .. m("WRun", "C") .. " " .. m("WIdle", "Q") .. " " .. m("WJump", "S")
+		" | Gusanin: " .. m("WRun", "C") .. " " .. m("WIdle", "Q") .. " " .. m("WJump", "S") ..
+		"\nFighter: " .. m("FRun", "C") .. " " .. m("FIdle", "Q") .. " " .. m("FJump", "S") ..
+		" | Ghost: " .. m("GRun", "C") .. " " .. m("GIdle", "Q") .. " " .. m("GJump", "S")
 end
 
 do
@@ -931,6 +1020,7 @@ end)
 local function setSpeedMode(on)
 	speedOn = on
 	if on then
+		ensurePack()
 		if hum then
 			if hum.WalkSpeed > 0 and hum.WalkSpeed ~= runSpeed then origWalk = hum.WalkSpeed end
 			if not wormOn then hum.WalkSpeed = runSpeed end
@@ -942,6 +1032,7 @@ local function setSpeedMode(on)
 		speedBtn.Text = "SÚPER VELOCIDAD: OFF"
 		speedBtn.BackgroundColor3 = BTN
 	end
+	current = nil
 end
 
 connect(speedBtn.MouseButton1Click, function()
@@ -958,14 +1049,14 @@ local function setWormMode(on)
 			end
 			hum.WalkSpeed = wormWalkSpeed
 		end
-		disableDefaultAnim()
+		applyDefaultAnim()
 		wormBtn.Text = "MODO GUSANIN: ON"
 		wormBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
 	else
 		if hum then
 			hum.WalkSpeed = speedOn and runSpeed or wormPrevWalk
 		end
-		restoreDefaultAnim()
+		applyDefaultAnim()
 		wormBtn.Text = "MODO GUSANIN: OFF"
 		wormBtn.BackgroundColor3 = BTN
 	end
@@ -976,7 +1067,29 @@ connect(wormBtn.MouseButton1Click, function()
 	setWormMode(not wormOn)
 end)
 
--- ========= NOCLIP =========
+-- ========= MODO FIGHTER =========
+local function setFighterMode(on)
+	fighterOn = on
+	if fighterOn then
+		ensureFighterPack()
+		applyDefaultAnim()
+		fighterBtn.Text = "[X] MODO FIGHTER"
+		fighterBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+		fighterStroke.Color = Color3.fromRGB(150, 255, 180)
+	else
+		applyDefaultAnim()
+		fighterBtn.Text = "[ ] MODO FIGHTER"
+		fighterBtn.BackgroundColor3 = Color3.fromRGB(40, 55, 45)
+		fighterStroke.Color = Color3.fromRGB(120, 140, 125)
+	end
+	current = nil
+end
+
+connect(fighterBtn.MouseButton1Click, function()
+	setFighterMode(not fighterOn)
+end)
+
+-- ========= NOCLIP + FANTASMA (Ghost Pack) =========
 local function restoreCollisions()
 	for part in pairs(noclipSaved) do
 		if part and part.Parent then part.CanCollide = true end
@@ -986,14 +1099,19 @@ end
 
 local function setNoclip(on)
 	noclipOn = on
+	ghostOn = on
 	if on then
+		ensureGhostPack()
+		applyDefaultAnim()
 		ghostBtn.Text = "FANTASMA VISIBLE: ON"
-		ghostBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+		ghostBtn.BackgroundColor3 = Color3.fromRGB(120, 140, 210)
 	else
+		applyDefaultAnim()
 		ghostBtn.Text = "FANTASMA VISIBLE: OFF"
 		ghostBtn.BackgroundColor3 = BTN
 		restoreCollisions()
 	end
+	current = nil
 end
 
 connect(ghostBtn.MouseButton1Click, function()
@@ -1615,11 +1733,12 @@ end)
 connect(closeBtn.MouseButton1Click, function()
 	closed = true
 	setWormMode(false)
+	setFighterMode(false)
+	setNoclip(false)
 	setMagnet(false)
 	setFling(false)
 	stickOn = false
 	if speedOn then setSpeedMode(false) end
-	if noclipOn then setNoclip(false) end
 	stopFly()
 	stopAll()
 	if hum then hum.WalkSpeed = 16 end
@@ -1686,7 +1805,6 @@ connect(RunService.RenderStepped, function()
 		end
 	end
 
-	-- loopgoto: pegado al jugador elegido
 	if stickOn and stickTarget then
 		local tc = stickTarget.Character
 		local tr = tc and tc:FindFirstChild("HumanoidRootPart")
@@ -1726,6 +1844,26 @@ connect(RunService.RenderStepped, function()
 		else
 			desired = pick("WIdle", "Idle")
 		end
+	elseif fighterOn then
+		if state == Enum.HumanoidStateType.Jumping then
+			desired = pick("FJump", "Jump")
+		elseif state == Enum.HumanoidStateType.Freefall then
+			desired = pick("FFall", pick("FJump", "Jump"))
+		elseif moving then
+			desired = pick("FRun", "Run")
+		else
+			desired = pick("FIdle", "Idle")
+		end
+	elseif ghostOn then
+		if state == Enum.HumanoidStateType.Jumping then
+			desired = pick("GJump", "Jump")
+		elseif state == Enum.HumanoidStateType.Freefall then
+			desired = pick("GFall", pick("GJump", "Jump"))
+		elseif moving then
+			desired = pick("GRun", "Run")
+		else
+			desired = pick("GIdle", "Idle")
+		end
 	elseif speedOn then
 		if state == Enum.HumanoidStateType.Jumping then
 			desired = pick("SJump", "Jump")
@@ -1744,7 +1882,10 @@ connect(RunService.RenderStepped, function()
 		desired = "Idle"
 	end
 	play(desired)
-	status.Text = "Animación: " .. desired .. (wormOn and " [GUSANIN]" or "")
+	status.Text = "Animación: " .. desired
+		.. (wormOn and " [GUSANIN]" or "")
+		.. (fighterOn and " [FIGHTER]" or "")
+		.. (ghostOn and " [FANTASMA]" or "")
 end)
 
 -- ========= RESPAWN =========
