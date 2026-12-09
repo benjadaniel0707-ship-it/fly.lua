@@ -1,4 +1,4 @@
---// ANIMACIONES ÚNICAS GUI (v6.3 - + BLACK HOLE RING)
+--// ANIMACIONES ÚNICAS GUI (v6.4 - GUSANIN FIX + TP + LOOPGOTO)
 --// LocalScript en StarterPlayer > StarterPlayerScripts, o ejecutar con executor
 
 if getgenv and getgenv().AnimUnicasLoaded then
@@ -63,6 +63,7 @@ local wormWalkSpeed = 7
 local wormPrevWalk = 16
 local wormIds = nil
 local wormBusy = false
+local wormAnimate = nil
 
 local birdAnimId = nil
 local birdBusy = false
@@ -100,7 +101,6 @@ local function toAnimId(val)
 	return "rbxassetid://" .. s
 end
 
--- ========= RESOLVER ID =========
 local function resolveId(id)
 	local formatted = toAnimId(id)
 	if not formatted then return nil end
@@ -272,6 +272,34 @@ local function loadTrack(name, animId)
 	end)
 end
 
+-- ========= ANIMACIÓN POR DEFECTO =========
+local function killAllTracks()
+	if not animator then return end
+	for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+		pcall(function() t:Stop(0) end)
+	end
+	current = nil
+end
+
+local function disableDefaultAnim()
+	if char then
+		local a = char:FindFirstChild("Animate")
+		if a and a:IsA("BaseScript") then
+			wormAnimate = a
+			a.Disabled = true
+		end
+	end
+	killAllTracks()
+end
+
+local function restoreDefaultAnim()
+	if wormAnimate and wormAnimate.Parent then
+		wormAnimate.Disabled = false
+	end
+	wormAnimate = nil
+	killAllTracks()
+end
+
 local function setupCharacter(c)
 	if not c then return end
 	stopAll()
@@ -286,10 +314,12 @@ local function setupCharacter(c)
 	flying = false
 	landing = false
 	upHeld, downHeld = false, false
+	wormAnimate = nil
 	rayParams.FilterDescendantsInstances = { char }
 
 	if wormOn then
 		hum.WalkSpeed = wormWalkSpeed
+		disableDefaultAnim()
 	elseif speedOn then
 		hum.WalkSpeed = runSpeed
 	end
@@ -334,11 +364,11 @@ local GREEN = Color3.fromRGB(40, 190, 90)
 local DARK = Color3.fromRGB(18, 40, 26)
 local BTN = Color3.fromRGB(30, 140, 70)
 local RED = Color3.fromRGB(190, 40, 40)
-local FULL_H = 545
+local FULL_H = 450
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 260, 0, FULL_H)
-main.Position = UDim2.new(0.5, -130, 0.5, -270)
+main.Position = UDim2.new(0.5, -130, 0.5, -225)
 main.BackgroundColor3 = DARK
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
@@ -385,10 +415,15 @@ local minBtn = smallBtn("-", -58)
 local closeBtn = smallBtn("X", -30)
 closeBtn.BackgroundColor3 = RED
 
-local content = Instance.new("Frame")
+local content = Instance.new("ScrollingFrame")
 content.Size = UDim2.new(1, 0, 1, -30)
 content.Position = UDim2.new(0, 0, 0, 30)
 content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 5
+content.ScrollBarImageColor3 = GREEN
+content.ScrollingDirection = Enum.ScrollingDirection.Y
+content.CanvasSize = UDim2.new(0, 0, 0, 850)
 content.Parent = main
 
 local function makeLabel(text, y, h, size, color)
@@ -560,7 +595,6 @@ magnetBtn.BorderSizePixel = 0
 magnetBtn.Parent = content
 Instance.new("UICorner", magnetBtn).CornerRadius = UDim.new(0, 8)
 
--- ===== BOTÓN BLACK HOLE (rojo) =====
 local ringBtn = Instance.new("TextButton")
 ringBtn.Size = UDim2.new(1, -20, 0, 34)
 ringBtn.Position = UDim2.new(0, 10, 0, 478)
@@ -576,6 +610,181 @@ local ringStroke = Instance.new("UIStroke", ringBtn)
 ringStroke.Color = Color3.fromRGB(255, 120, 120)
 ringStroke.Thickness = 1
 
+-- ===== JUGADORES: TP + PEGARSE =====
+local playersLbl = makeLabel("JUGADORES", 526, 16, 11, Color3.fromRGB(150, 210, 170))
+
+local playerList = Instance.new("ScrollingFrame")
+playerList.Size = UDim2.new(1, -20, 0, 200)
+playerList.Position = UDim2.new(0, 10, 0, 544)
+playerList.BackgroundColor3 = Color3.fromRGB(12, 30, 19)
+playerList.BorderSizePixel = 0
+playerList.ScrollBarThickness = 5
+playerList.ScrollBarImageColor3 = GREEN
+playerList.ScrollingDirection = Enum.ScrollingDirection.Y
+playerList.CanvasSize = UDim2.new(0, 0, 0, 0)
+playerList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+playerList.Parent = content
+Instance.new("UICorner", playerList).CornerRadius = UDim.new(0, 8)
+local listLayout = Instance.new("UIListLayout", playerList)
+listLayout.Padding = UDim.new(0, 4)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+local listPad = Instance.new("UIPadding", playerList)
+listPad.PaddingTop = UDim.new(0, 4)
+listPad.PaddingBottom = UDim.new(0, 4)
+listPad.PaddingLeft = UDim.new(0, 4)
+listPad.PaddingRight = UDim.new(0, 4)
+
+local stickBtn = Instance.new("TextButton")
+stickBtn.Size = UDim2.new(1, -20, 0, 32)
+stickBtn.Position = UDim2.new(0, 10, 0, 752)
+stickBtn.BackgroundColor3 = BTN
+stickBtn.Text = "PEGARSE AL JUGADOR: OFF"
+stickBtn.TextColor3 = Color3.new(1, 1, 1)
+stickBtn.Font = Enum.Font.GothamBold
+stickBtn.TextSize = 13
+stickBtn.BorderSizePixel = 0
+stickBtn.Parent = content
+Instance.new("UICorner", stickBtn).CornerRadius = UDim.new(0, 8)
+
+local playersHint = makeLabel("TP = viajar | PEGAR = quedarse pegado", 790, 20, 11, Color3.fromRGB(150, 210, 170))
+
+local stickTarget = nil
+local stickOn = false
+
+local function refreshStickBtn()
+	if stickOn and stickTarget then
+		stickBtn.Text = "PEGADO A: " .. stickTarget.Name
+		stickBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
+	elseif stickTarget then
+		stickBtn.Text = "PEGARSE A " .. stickTarget.Name .. ": OFF"
+		stickBtn.BackgroundColor3 = BTN
+	else
+		stickBtn.Text = "PEGARSE AL JUGADOR: OFF"
+		stickBtn.BackgroundColor3 = BTN
+	end
+end
+
+local function teleportTo(plr)
+	local tc = plr.Character
+	local tr = tc and tc:FindFirstChild("HumanoidRootPart")
+	if not (tr and root and root.Parent) then return end
+	root.CFrame = tr.CFrame * CFrame.new(0, 0, 4)
+	root.AssemblyLinearVelocity = Vector3.zero
+	if bv then bv.Velocity = Vector3.zero end
+end
+
+local function addRow(plr, index)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 28)
+	row.LayoutOrder = index
+	row.BackgroundColor3 = (stickOn and stickTarget == plr) and Color3.fromRGB(45, 115, 72) or Color3.fromRGB(26, 60, 40)
+	row.BorderSizePixel = 0
+	row.Parent = playerList
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, -116, 1, 0)
+	nameLbl.Position = UDim2.new(0, 6, 0, 0)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Text = plr.DisplayName .. " (@" .. plr.Name .. ")"
+	nameLbl.TextColor3 = Color3.new(1, 1, 1)
+	nameLbl.Font = Enum.Font.Gotham
+	nameLbl.TextSize = 11
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLbl.Parent = row
+
+	local tpBtn = Instance.new("TextButton")
+	tpBtn.Size = UDim2.new(0, 50, 0, 22)
+	tpBtn.Position = UDim2.new(1, -108, 0, 3)
+	tpBtn.BackgroundColor3 = Color3.fromRGB(40, 90, 190)
+	tpBtn.Text = "TP"
+	tpBtn.TextColor3 = Color3.new(1, 1, 1)
+	tpBtn.Font = Enum.Font.GothamBold
+	tpBtn.TextSize = 11
+	tpBtn.BorderSizePixel = 0
+	tpBtn.Parent = row
+	Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
+
+	local pegBtn = Instance.new("TextButton")
+	pegBtn.Size = UDim2.new(0, 50, 0, 22)
+	pegBtn.Position = UDim2.new(1, -54, 0, 3)
+	pegBtn.BackgroundColor3 = (stickOn and stickTarget == plr) and Color3.fromRGB(60, 200, 100) or BTN
+	pegBtn.Text = "PEGAR"
+	pegBtn.TextColor3 = Color3.new(1, 1, 1)
+	pegBtn.Font = Enum.Font.GothamBold
+	pegBtn.TextSize = 10
+	pegBtn.BorderSizePixel = 0
+	pegBtn.Parent = row
+	Instance.new("UICorner", pegBtn).CornerRadius = UDim.new(0, 6)
+
+	connect(tpBtn.MouseButton1Click, function()
+		teleportTo(plr)
+	end)
+
+	connect(pegBtn.MouseButton1Click, function()
+		if stickTarget == plr and stickOn then
+			stickOn = false
+		else
+			stickTarget = plr
+			stickOn = true
+			teleportTo(plr)
+		end
+		refreshStickBtn()
+		renderPlayers()
+	end)
+end
+
+function renderPlayers()
+	for _, c in ipairs(playerList:GetChildren()) do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	local i = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= lp then
+			i = i + 1
+			addRow(plr, i)
+		end
+	end
+	if i == 0 then
+		local empty = Instance.new("TextLabel")
+		empty.Size = UDim2.new(1, 0, 0, 30)
+		empty.LayoutOrder = 1
+		empty.BackgroundTransparency = 1
+		empty.Text = "No hay otros jugadores"
+		empty.TextColor3 = Color3.fromRGB(150, 210, 170)
+		empty.Font = Enum.Font.Gotham
+		empty.TextSize = 11
+		empty.Parent = playerList
+	end
+end
+
+connect(stickBtn.MouseButton1Click, function()
+	if not stickTarget then
+		stickBtn.Text = "ELEGÍ UN JUGADOR CON 'PEGAR'"
+		task.delay(1.6, refreshStickBtn)
+		return
+	end
+	stickOn = not stickOn
+	refreshStickBtn()
+	renderPlayers()
+end)
+
+connect(Players.PlayerAdded, function()
+	task.defer(renderPlayers)
+end)
+connect(Players.PlayerRemoving, function(plr)
+	if stickTarget == plr then
+		stickTarget = nil
+		stickOn = false
+		refreshStickBtn()
+	end
+	task.defer(renderPlayers)
+end)
+
+task.defer(renderPlayers)
+refreshStickBtn()
+
 -- ========= GUI MODO GUSANIN =========
 local wormGui = Instance.new("ScreenGui")
 wormGui.Name = "ModoGusaninGUI"
@@ -585,7 +794,7 @@ parentGui(wormGui)
 
 local wormFrame = Instance.new("Frame")
 wormFrame.Size = UDim2.new(0, 180, 0, 44)
-wormFrame.Position = UDim2.new(0.5, 145, 0.5, -270)
+wormFrame.Position = UDim2.new(0.5, 145, 0.5, -225)
 wormFrame.BackgroundColor3 = DARK
 wormFrame.BorderSizePixel = 0
 wormFrame.Active = true
@@ -634,7 +843,7 @@ updateLoadedLabel = function()
 	hint.Text = m("Run", "Correr") .. "  " .. m("Idle", "Quieto") .. "  " .. m("Jump", "Salto") ..
 		"\n" .. m("FlyIdle", "Vuelo quieto") .. "  " .. m("FlyMove", "Vuelo") .. "  " .. m("Land", "Aterrizaje") ..
 		"\n" .. m("FlyUp", "Subir") .. "  " .. m("FlyDown", "Bajar") .. "  " .. m("FlyBack", "Pájaro (W)") ..
-		"\nPC: Espacio = subir, Ctrl = bajar"
+		"\nGusanín desactiva las animaciones por defecto"
 	packLbl.Text = "Flash: " .. m("SRun", "C") .. " " .. m("SIdle", "Q") .. " " .. m("SJump", "S") ..
 		" | Gusanin: " .. m("WRun", "C") .. " " .. m("WIdle", "Q") .. " " .. m("WJump", "S")
 end
@@ -749,17 +958,18 @@ local function setWormMode(on)
 			end
 			hum.WalkSpeed = wormWalkSpeed
 		end
+		disableDefaultAnim()
 		wormBtn.Text = "MODO GUSANIN: ON"
 		wormBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 100)
-		current = nil
 	else
 		if hum then
 			hum.WalkSpeed = speedOn and runSpeed or wormPrevWalk
 		end
+		restoreDefaultAnim()
 		wormBtn.Text = "MODO GUSANIN: OFF"
 		wormBtn.BackgroundColor3 = BTN
-		current = nil
 	end
+	current = nil
 end
 
 connect(wormBtn.MouseButton1Click, function()
@@ -1337,7 +1547,7 @@ end)
 
 extraButton("Noclip", Color3.fromRGB(0, 0, 0), 0.4).MouseButton1Click:Connect(function()
 	local clip = false
-	local con = RunService.Stepped:Connect(function()
+	RunService.Stepped:Connect(function()
 		if clip then return end
 		local c = LocalPlayer.Character
 		if c then
@@ -1348,11 +1558,6 @@ extraButton("Noclip", Color3.fromRGB(0, 0, 0), 0.4).MouseButton1Click:Connect(fu
 			end
 		end
 	end)
-	local function clipToggle()
-		clip = not clip
-	end
-	clipToggle()
-	con = con
 end)
 
 extraButton("Inf Jump", Color3.fromRGB(0, 255, 0), 0.6).MouseButton1Click:Connect(function()
@@ -1393,7 +1598,6 @@ connect(ringBtn.MouseButton1Click, function()
 	ringBtn.Text = "BLACK HOLE: ON"
 	ringBtn.BackgroundColor3 = Color3.fromRGB(120, 15, 15)
 
-	-- minimizar nuestro panel para no tapar el otro
 	minimized = true
 	content.Visible = false
 	main.Size = UDim2.new(0, 260, 0, 30)
@@ -1413,6 +1617,7 @@ connect(closeBtn.MouseButton1Click, function()
 	setWormMode(false)
 	setMagnet(false)
 	setFling(false)
+	stickOn = false
 	if speedOn then setSpeedMode(false) end
 	if noclipOn then setNoclip(false) end
 	stopFly()
@@ -1478,6 +1683,18 @@ connect(RunService.RenderStepped, function()
 				doLand()
 				return
 			end
+		end
+	end
+
+	-- loopgoto: pegado al jugador elegido
+	if stickOn and stickTarget then
+		local tc = stickTarget.Character
+		local tr = tc and tc:FindFirstChild("HumanoidRootPart")
+		if tr and tr.Parent then
+			root.CFrame = tr.CFrame * CFrame.new(0, 0, 3.5)
+			root.AssemblyLinearVelocity = Vector3.zero
+			if bv then bv.Velocity = Vector3.zero end
+			status.Text = "Pegado a " .. stickTarget.Name
 		end
 	end
 
